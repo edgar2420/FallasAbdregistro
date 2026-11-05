@@ -11,7 +11,7 @@ export const LIMITES = {
   solucion: { descripcion: 4000, repuestos: 500, herramientas: 500, tecnico: 100, preventivo: 2000 },
   tipo: { nombre: 80, descripcion: 300 },
   usuario: { nombre: 100, usuario: 60 },
-  adjunto: { descripcion: 200, equipo: 2, por_maquina: 40, por_falla: 10, mb: 8 },
+  adjunto: { descripcion: 200, equipo: 4, por_maquina: 40, por_falla: 10, mb: 25 },
 } as const;
 
 export const POR_PAGINA = [10, 20, 50];

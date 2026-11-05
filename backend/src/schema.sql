@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   nombre TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  rol TEXT NOT NULL DEFAULT 'operador' CHECK (rol IN ('admin','operador')),
+  rol TEXT NOT NULL DEFAULT 'operador' CHECK (rol IN ('admin','operador','tecnico')),
   activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0,1)),
   debe_cambiar INTEGER NOT NULL DEFAULT 0 CHECK (debe_cambiar IN (0,1)),
   ultimo_acceso TEXT,

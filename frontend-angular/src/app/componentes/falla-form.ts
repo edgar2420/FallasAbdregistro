@@ -4,7 +4,6 @@ import { Api } from '../api';
 import { Falla, Maquina } from '../modelos';
 import { aInputFecha } from '../util';
 import { LIMITES } from '../limites';
-import { Contador } from './contador';
 
 function ahoraLocal() {
   const d = new Date();
@@ -18,7 +17,61 @@ function hoyLocal() {
 
 @Component({
   selector: 'app-falla-form',
-  imports: [FormsModule, Contador],
+  imports: [FormsModule],
+  styles: [`
+    .bloques-falla {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      align-items: start;
+      gap: 14px;
+    }
+
+    .bloque-falla, .entrada-falla {
+      display: grid;
+      gap: 10px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+    }
+
+    .bloque-falla { background: var(--surface-2); }
+    .bloque-falla h3 { margin: 0; font-size: 1rem; }
+    .entrada-falla { background: var(--surface); }
+    .entrada-falla textarea { min-height: 64px; }
+
+    .cabecera-entrada, .entrada-falla .estado-solucion {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .cabecera-entrada { justify-content: space-between; }
+    .cabecera-entrada label { margin: 0; }
+
+    .estado-solucion input[type='checkbox'] {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      accent-color: var(--accent);
+    }
+
+    .agregar-entrada, .quitar-entrada {
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .agregar-entrada { padding: 8px 12px; font: inherit; text-align: left; }
+    .agregar-entrada span { margin-right: 4px; color: var(--accent); font-weight: 700; }
+    .quitar-entrada { width: 28px; height: 28px; font-size: 18px; line-height: 1; }
+    .agregar-entrada:hover, .quitar-entrada:hover { border-color: var(--accent); }
+
+    @media (max-width: 640px) {
+      .bloques-falla { grid-template-columns: 1fr; }
+    }
+  `],
   template: `
     <form class="modal-form" (submit)="$event.preventDefault(); guardar()">
       @if (error) {
@@ -31,7 +84,7 @@ function hoyLocal() {
             <select name="maquina" required [(ngModel)]="d.maquina_id">
               <option [ngValue]="null">Selecciona una máquina</option>
               @for (m of maquinas; track m.id) {
-                <option [ngValue]="m.id">{{ m.codigo }} · {{ m.nombre }}</option>
+                <option [ngValue]="m.id">{{ m.nombre }}</option>
               }
             </select>
           </label>
@@ -53,7 +106,7 @@ function hoyLocal() {
         @if (conAlarma) {
           <label>Código de alarma *
             <input name="codigo_alarma" [maxlength]="L.falla.codigo_alarma" required
-                   placeholder="Ej.: E-101" [(ngModel)]="d.codigo_alarma">
+                   placeholder="Ej.: 3205 o N.A." [(ngModel)]="d.codigo_alarma">
           </label>
           <label class="dos">Descripción de la falla *
             <input name="titulo" [maxlength]="L.falla.titulo" required placeholder="Describa la falla observada…" [(ngModel)]="d.titulo">
@@ -65,15 +118,50 @@ function hoyLocal() {
         }
       </div>
 
-      <div class="crud-grid tres">
-        <label>Causa probable
-          <textarea name="causa_raiz" [maxlength]="L.falla.causa_raiz" placeholder="Sensor sucio, sobrecarga, desajuste…"
-                    [(ngModel)]="d.causa_raiz"></textarea>
-        </label>
-        <label class="dos">Solución / Acción correctiva {{ falla() ? '' : '*' }}
-          <textarea name="sol_descripcion" [maxlength]="L.solucion.descripcion" [required]="!falla()"
-                    placeholder="Describa la solución realizada…" [(ngModel)]="s.descripcion"></textarea>
-        </label>
+      <div class="bloques-falla">
+        <section class="bloque-falla" aria-labelledby="titulo-causas">
+          <h3 id="titulo-causas">Causas probables</h3>
+          @for (causa of causas; track causa; let i = $index) {
+            <div class="entrada-falla">
+              <div class="cabecera-entrada">
+                <label [for]="'causa_' + i">Causa {{ i + 1 }}</label>
+                @if (causas.length > 1) {
+                  <button type="button" class="quitar-entrada" [attr.aria-label]="'Quitar causa ' + (i + 1)"
+                          (click)="causas.splice(i, 1)">×</button>
+                }
+              </div>
+              <input [id]="'causa_' + i" [name]="'causa_' + i" [maxlength]="L.falla.causa_raiz"
+                     placeholder="Ej. Sensor sucio" [(ngModel)]="causa.texto">
+            </div>
+          }
+          <button type="button" class="agregar-entrada" (click)="causas.push({ texto: '' })">
+            <span aria-hidden="true">+</span> Añadir otra causa
+          </button>
+        </section>
+
+        <section class="bloque-falla" aria-labelledby="titulo-soluciones">
+          <h3 id="titulo-soluciones">{{ falla() ? 'Nuevas soluciones' : 'Soluciones aplicadas' }}</h3>
+          @for (solucion of soluciones; track solucion; let i = $index) {
+            <div class="entrada-falla">
+              <div class="cabecera-entrada">
+                <label [for]="'solucion_' + i">Solución {{ i + 1 }}</label>
+                @if (soluciones.length > 1) {
+                  <button type="button" class="quitar-entrada" [attr.aria-label]="'Quitar solución ' + (i + 1)"
+                          (click)="soluciones.splice(i, 1)">×</button>
+                }
+              </div>
+              <textarea [id]="'solucion_' + i" [name]="'solucion_' + i" [maxlength]="L.solucion.descripcion"
+                        placeholder="Describe la acción realizada" [(ngModel)]="solucion.descripcion"></textarea>
+              <label class="estado-solucion">
+                <input type="checkbox" [name]="'efectiva_' + i" [(ngModel)]="solucion.efectiva">
+                Efectiva
+              </label>
+            </div>
+          }
+          <button type="button" class="agregar-entrada" (click)="soluciones.push({ descripcion: '', efectiva: true })">
+            <span aria-hidden="true">+</span> Añadir otra solución
+          </button>
+        </section>
       </div>
 
       <div class="crud-grid tres">
@@ -81,13 +169,20 @@ function hoyLocal() {
           <input name="fecha" type="date" required [(ngModel)]="d.fecha">
         </label>
         <label class="dos">Categoría
-          <input name="categoria" [maxlength]="L.falla.categoria" placeholder="Ej.: Mecánica" [(ngModel)]="d.categoria">
+          <select name="categoria" [(ngModel)]="d.categoria">
+            @if (!categorias.includes(d.categoria)) {
+              <option [value]="d.categoria">{{ d.categoria }}</option>
+            }
+            @for (categoria of categorias; track categoria) {
+              <option [value]="categoria">{{ categoria }}</option>
+            }
+          </select>
         </label>
       </div>
 
       @if (falla()) {
         <div class="crud-grid tres">
-          <label>Código
+          <label>N.º de falla
             <input name="codigo" [maxlength]="L.falla.codigo" [(ngModel)]="d.codigo">
           </label>
         </div>
@@ -110,6 +205,7 @@ export class FallaForm implements OnInit {
   readonly cancelar = output<void>();
 
   readonly L = LIMITES;
+  categorias: string[] = [];
   maquinas: Maquina[] = [];
   error = '';
   guardando = false;
@@ -123,13 +219,9 @@ export class FallaForm implements OnInit {
     fecha: hoyLocal(),
     fecha_deteccion: ahoraLocal(),
     codigo_alarma: '',
-    causa_raiz: '',
   };
-  s = {
-    descripcion: '',
-    repuestos: '',
-    tecnico: '',
-  };
+  causas = [{ texto: '' }];
+  soluciones = [{ descripcion: '', efectiva: true }];
 
   async ngOnInit() {
     const f = this.falla();
@@ -144,20 +236,22 @@ export class FallaForm implements OnInit {
         fecha: fechaCompleta.slice(0, 10),
         fecha_deteccion: fechaCompleta,
         codigo_alarma: f.codigo_alarma ?? '',
-        causa_raiz: f.causa_raiz ?? '',
       };
       this.conAlarma = !!f.codigo_alarma;
+      this.causas = (f.causa_raiz ?? '').split(/\r?\n/).map((texto) => ({ texto }));
     } else {
       this.d.maquina_id = this.maquinaId();
       this.d.responsable = this.api.usuario()?.nombre ?? '';
-      this.s.tecnico = this.api.usuario()?.nombre ?? '';
     }
-    if (!this.maquinaId()) {
-      try {
-        this.maquinas = await this.api.get<Maquina[]>('/maquinas');
-      } catch (e: unknown) {
-        this.error = Api.mensaje(e, 'No se pudieron cargar las máquinas');
-      }
+    try {
+      const [catalogos, maquinas] = await Promise.all([
+        this.api.catalogos(),
+        this.maquinaId() ? [] : this.api.get<Maquina[]>('/maquinas'),
+      ]);
+      this.categorias = catalogos.categorias;
+      this.maquinas = maquinas;
+    } catch (e: unknown) {
+      this.error = Api.mensaje(e, 'No se pudieron cargar las opciones de registro');
     }
   }
 
@@ -171,7 +265,9 @@ export class FallaForm implements OnInit {
       this.error = 'Escribe el código de alarma o cambia a «Sin código de alarma»';
       return;
     }
-    if (!f && !this.s.descripcion.trim()) {
+    const soluciones = this.soluciones.filter((s) => s.descripcion.trim())
+      .map((s) => ({ ...s, tecnico: this.api.usuario()?.nombre }));
+    if (!f && !soluciones.length) {
       this.error = 'Describe la solución aplicada';
       return;
     }
@@ -181,15 +277,14 @@ export class FallaForm implements OnInit {
       const hora = this.d.fecha_deteccion.slice(11) || '00:00';
       const datos = {
         ...this.d,
+        causa_raiz: this.causas.map((c) => c.texto.trim()).filter(Boolean).join('\n'),
+        soluciones,
         fecha_deteccion: `${this.d.fecha}T${hora}`,
         codigo_alarma: this.conAlarma ? this.d.codigo_alarma.trim() : '',
       };
       const r = f
         ? await this.api.put<Falla>(`/fallas/${f.id}`, datos)
-        : await this.api.post<Falla>('/fallas', {
-            ...datos,
-            solucion: this.s.descripcion.trim() ? { ...this.s } : null,
-          });
+        : await this.api.post<Falla>('/fallas', datos);
       this.guardado.emit(r);
     } catch (e: unknown) {
       this.error = Api.mensaje(e, 'No se pudo guardar la falla');

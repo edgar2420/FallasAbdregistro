@@ -10,7 +10,7 @@
 
 	# Fotos de hasta 8 MB viajan en base64 (~11 MB)
 	request_body {
-		max_size 13MB
+		max_size 36MB
 	}
 
 	reverse_proxy app:4010 {

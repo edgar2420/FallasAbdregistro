@@ -77,6 +77,9 @@ export const authPermitirCambio = autenticar(true);
 export const admin = (req, _res, next) =>
   (req.usuario?.rol === 'admin' ? next() : next(new HttpError(403, 'Se requiere rol administrador')));
 
+export const registrarFalla = (req, res, next) =>
+  req.usuario?.rol === 'tecnico' ? next() : admin(req, res, next);
+
 export const iniciarSesion = (usuarioId) => {
   const token = crypto.randomBytes(32).toString('hex');
   const expira = new Date(Date.now() + 1000 * 60 * 60 * 24 * SESION_DIAS).toISOString();

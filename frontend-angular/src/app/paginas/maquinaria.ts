@@ -97,8 +97,8 @@ import { conPausa, consulta } from '../util';
         <table class="data-table">
           <thead>
             <tr>
-              <th>Código</th>
               <th>Equipo</th>
+              <th>Código</th>
               <th class="opcional">Departamento</th>
               <th>Área</th>
               <th class="opcional">Capacidad</th>
@@ -109,11 +109,11 @@ import { conPausa, consulta } from '../util';
           <tbody>
             @for (m of items; track m.id) {
               <tr class="clicable" tabindex="0" (click)="abrir(m)" (keydown.enter)="abrir(m)">
-                <td><a class="codigo" [routerLink]="['/maquinaria', m.id]" (click)="$event.stopPropagation()">{{ m.codigo }}</a></td>
                 <td>
                   <strong>{{ m.nombre }}</strong>
                   <small class="subline">Modelo {{ m.modelo || '—' }} · Marca {{ m.marca || '—' }}</small>
                 </td>
+                <td><a class="codigo" [routerLink]="['/maquinaria', m.id]" (click)="$event.stopPropagation()">{{ m.codigo }}</a></td>
                 <td class="opcional">{{ m.departamento || '—' }}</td>
                 <td>{{ m.area || '—' }}</td>
                 <td class="opcional">{{ m.capacidad || '—' }}</td>

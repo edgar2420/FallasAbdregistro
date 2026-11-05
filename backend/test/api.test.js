@@ -153,6 +153,31 @@ test('un administrador no puede quitarse el rol ni desactivarse', async () => {
   assert.equal(r.status, 400);
 });
 
+test('el técnico registra fallas y el operador encuentra el código de alarma', async () => {
+  const usuario = await api('POST', '/api/auth/usuarios', {
+    token: adminToken,
+    body: { nombre: 'Técnico', email: 'tec1', password: 'Inicial123', rol: 'tecnico' },
+  });
+  assert.equal(usuario.status, 201);
+  const token = await login('tec1', 'Inicial123');
+  const cambio = await api('POST', '/api/auth/cambiar-password', {
+    token, body: { actual: 'Inicial123', nueva: 'Tecnico2026' },
+  });
+  assert.equal(cambio.status, 200);
+  for (const codigo of ['3205', 'N.A.', 'N.A.']) {
+    const falla = await api('POST', '/api/fallas', {
+      token, body: { maquina_id: maquina.id, titulo: 'Alarma de prueba', codigo_alarma: codigo },
+    });
+    assert.equal(falla.status, 201);
+    assert.equal(falla.datos.codigo_alarma, codigo);
+    assert.equal((await api('PUT', `/api/fallas/${falla.datos.id}`, { token, body: {} })).status, 403);
+  }
+  const resultado = await api('GET', '/api/fallas?q=3205', { token: operadorToken });
+  assert.equal(resultado.status, 200);
+  assert.deepEqual(resultado.datos.map((falla) => falla.codigo_alarma), ['3205']);
+  assert.equal((await api('GET', `/api/maquinas/${maquina.id}`, { token: operadorToken })).status, 403);
+});
+
 test('restablecer la contraseña cierra las sesiones del usuario', async () => {
   const lista = (await api('GET', '/api/auth/usuarios', { token: adminToken })).datos;
   const op = lista.find((u) => u.email === 'op1');
@@ -266,4 +291,55 @@ test('respaldo: copia la base y los adjuntos', async () => {
   const copia = new DatabaseSync(path.join(destino, 'fallas.db'));
   assert.ok(copia.prepare('SELECT COUNT(*) AS n FROM maquinas').get().n > 0);
   copia.close();
+});
+
+test('las cuatro fotos del equipo se pueden reordenar y dejan cupo para planos PDF', async () => {
+  const equipo = await api('POST', '/api/maquinas', {
+    token: adminToken, body: { codigo: 'PRUEBA-PDF', nombre: 'Equipo con plano' },
+  });
+  const ruta = `/api/adjuntos?maquina_id=${equipo.datos.id}`;
+  const subir = (datos, nombre) => api('POST', '/api/adjuntos', {
+    token: adminToken, body: { maquina_id: equipo.datos.id, datos, nombre },
+  });
+  const ids = [];
+  for (let i = 0; i < 4; i++) {
+    const foto = await subir(PNG.toString('base64'), `foto-${i}.png`);
+    assert.equal(foto.status, 201);
+    ids.push(foto.datos.id);
+  }
+  assert.equal((await subir(PNG.toString('base64'), 'extra.png')).status, 409);
+  const plano = await subir(Buffer.from('%PDF-1.7\n').toString('base64'), 'plano.pdf');
+  assert.equal(plano.status, 201);
+  assert.equal((await api('PATCH', `/api/adjuntos/${ids[3]}/orden`, {
+    token: adminToken, body: { direccion: 'abajo' },
+  })).status, 200);
+  const adjuntos = await api('GET', ruta, { token: adminToken });
+  assert.deepEqual(adjuntos.datos.filter((a) => a.mime.startsWith('image/')).map((a) => a.id),
+    [ids[2], ids[3], ids[1], ids[0]]);
+});
+
+test('se guardan varias soluciones en una sola operación de alta o edición', async () => {
+  const nueva = await api('POST', '/api/fallas', {
+    token: adminToken,
+    body: {
+      maquina_id: maquina.id,
+      titulo: 'Prueba de varias soluciones',
+      causa_raiz: 'Sensor sucio\nCable flojo',
+      soluciones: [
+        { descripcion: 'Limpiar sensor', efectiva: false },
+        { descripcion: 'Ajustar cable', efectiva: true },
+      ],
+    },
+  });
+  assert.equal(nueva.status, 201);
+  assert.equal(nueva.datos.estado, 'Resuelta');
+  const ruta = `/api/fallas/${nueva.datos.id}`;
+  const actualizada = await api('PUT', ruta, {
+    token: adminToken,
+    body: { soluciones: [{ descripcion: 'Verificar conexión' }, { descripcion: 'Probar ciclo' }] },
+  });
+  assert.equal(actualizada.status, 200);
+  const detalle = await api('GET', ruta, { token: adminToken });
+  assert.equal(detalle.datos.causa_raiz, 'Sensor sucio\nCable flojo');
+  assert.equal(detalle.datos.soluciones_lista.length, 4);
 });

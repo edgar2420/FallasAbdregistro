@@ -14,6 +14,8 @@ const CLAVE = 'cf_session';
 export class Api {
   readonly usuario = signal<Usuario | null>(null);
   readonly esAdmin = computed(() => this.usuario()?.rol === 'admin');
+  readonly puedeRegistrar = computed(() => this.esAdmin() || this.usuario()?.rol === 'tecnico');
+  readonly nombreRol = computed(() => this.esAdmin() ? 'Administrador' : this.puedeRegistrar() ? 'Técnico' : 'Operador');
   readonly debeCambiar = computed(() => !!this.usuario()?.debe_cambiar);
 
   private readonly base = '/api';

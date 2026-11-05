@@ -66,7 +66,6 @@ import { Paginador, paginar } from '../componentes/paginador';
             }
           </div>
           <header class="placa-head">
-            <span class="placa-codigo">{{ m.codigo }}</span>
             @if (m.fallas_abiertas) {
               <span class="placa-alerta">{{ m.fallas_abiertas }} sin solución</span>
             }
@@ -74,12 +73,13 @@ import { Paginador, paginar } from '../componentes/paginador';
           <h2>{{ m.nombre }}</h2>
           <span class="placa-depto"><span class="depto-punto" aria-hidden="true"></span>{{ m.departamento || 'Sin departamento' }}</span>
           <dl>
-            <div><dt>Área</dt><dd>{{ m.area || '—' }}</dd></div>
-            <div><dt>Marca</dt><dd>{{ m.marca || '—' }}</dd></div>
-            <div><dt>Modelo</dt><dd>{{ m.modelo || '—' }}</dd></div>
-            <div><dt>Serie</dt><dd>{{ m.num_serie || '—' }}</dd></div>
             <div><dt>Capacidad</dt><dd>{{ m.capacidad || '—' }}</dd></div>
-            <div class="completa"><dt>Ref.</dt><dd>{{ m.poe || '—' }}</dd></div>
+            <div><dt>Tensión de alimentación</dt><dd>{{ m.tension || '—' }}</dd></div>
+            <div><dt>Tensión de mando</dt><dd>{{ m.tension_mando || '—' }}</dd></div>
+            <div><dt>Corriente nominal</dt><dd>{{ m.corriente || '—' }}</dd></div>
+            <div><dt>Potencia</dt><dd>{{ m.potencia || '—' }}</dd></div>
+            <div><dt>Presión de aire</dt><dd>{{ m.presion_aire || '—' }}</dd></div>
+            <div><dt>Presión de vapor</dt><dd>{{ m.presion_vapor || '—' }}</dd></div>
           </dl>
           <footer class="placa-pie">
             <span>{{ m.total_fallas }} falla{{ m.total_fallas === 1 ? '' : 's' }} registrada{{ m.total_fallas === 1 ? '' : 's' }}</span>

@@ -9,8 +9,8 @@ import { Galeria } from '../componentes/galeria';
 import { MaquinaForm } from '../componentes/maquina-form';
 import { Modal } from '../componentes/modal';
 import { Paginador, paginar } from '../componentes/paginador';
-import { POR_PAGINA } from '../limites';
-import { claseEstadoFalla, contiene, fechaCorta, fechaLarga, haceCuanto } from '../util';
+import { LIMITES, POR_PAGINA } from '../limites';
+import { contiene, fechaCorta } from '../util';
 
 type Pestana = 'registro' | 'documentacion';
 
@@ -28,7 +28,7 @@ type Pestana = 'registro' | 'documentacion';
       <div class="module-title">
         <div>
           <span class="eyebrow">{{ m.departamento || 'Sin departamento' }} · {{ m.area || 'Área no indicada' }}</span>
-          <h1><span class="codigo-grande">{{ m.codigo }}</span> {{ m.nombre }}</h1>
+          <h1>{{ m.nombre }}</h1>
           <p>{{ m.total_fallas }} falla{{ m.total_fallas === 1 ? '' : 's' }} registrada{{ m.total_fallas === 1 ? '' : 's' }}</p>
         </div>
         @if (api.esAdmin()) {
@@ -45,16 +45,16 @@ type Pestana = 'registro' | 'documentacion';
         </app-modal>
       }
       @if (editandoFalla; as ef) {
-        <app-modal [titulo]="'Editar falla ' + ef.codigo" [subtitulo]="m.codigo + ' · ' + m.nombre"
+        <app-modal [titulo]="'Editar falla ' + ef.codigo" [subtitulo]="m.nombre"
                    (cerrar)="editandoFalla = null">
           <app-falla-form [falla]="ef" [maquinaId]="m.id" (guardado)="editandoFalla = null; cargar()"
                            (cancelar)="editandoFalla = null" />
         </app-modal>
       }
       @if (detalleFalla; as df) {
-        <app-modal [titulo]="'Falla ' + df.codigo" [subtitulo]="m.codigo + ' · ' + m.nombre" tamano="ancho"
+        <app-modal [titulo]="'Falla ' + df.codigo" [subtitulo]="m.nombre" tamano="ancho"
                    (cerrar)="detalleFalla = null">
-          <app-falla-detalle [fallaId]="df.id" (cambio)="cargar()" />
+          <app-falla-detalle [permitirGestion]="true" [fallaId]="df.id" (cambio)="cargar()" />
         </app-modal>
       }
 
@@ -62,7 +62,7 @@ type Pestana = 'registro' | 'documentacion';
         <h2>Información de la máquina</h2>
         <div class="ficha-equipo-layout">
           <div class="ficha-equipo-fotos">
-            <app-galeria [adjuntos]="fotosEquipo" [maquinaId]="m.id" [maximo]="2" [conPestanas]="false"
+            <app-galeria [adjuntos]="fotosEquipo" [maquinaId]="m.id" [maximo]="limiteFotos" [soloFotos]="true" [conPestanas]="false"
                          categoriaInicial="Ficha técnica" (cambio)="cargar()" />
           </div>
           <div class="ficha-equipo-datos">
@@ -72,15 +72,16 @@ type Pestana = 'registro' | 'documentacion';
                 <div><dt>Departamento</dt><dd>{{ m.departamento || '—' }}</dd></div>
                 <div><dt>Área</dt><dd>{{ m.area || '—' }}</dd></div>
                 <div class="dos"><dt>Equipo</dt><dd>{{ m.nombre }}</dd></div>
+                <div><dt>Código de máquina</dt><dd>{{ m.codigo }}</dd></div>
                 <div><dt>Marca</dt><dd>{{ m.marca || '—' }}</dd></div>
                 <div><dt>Modelo</dt><dd>{{ m.modelo || '—' }}</dd></div>
                 <div><dt>Serie</dt><dd>{{ m.num_serie || '—' }}</dd></div>
                 <div><dt>Capacidad</dt><dd>{{ m.capacidad || '—' }}</dd></div>
                 <div><dt>Ref. (POE)</dt><dd>{{ m.poe || '—' }}</dd></div>
                 <div><dt>Año</dt><dd>{{ m.anio || '—' }}</dd></div>
-                <div><dt>Tensión de servicio</dt><dd>{{ m.tension || '—' }}</dd></div>
+                <div><dt>Tensión de alimentación</dt><dd>{{ m.tension || '—' }}</dd></div>
                 <div><dt>Tensión de mando</dt><dd>{{ m.tension_mando || '—' }}</dd></div>
-                <div><dt>Intensidad nominal</dt><dd>{{ m.corriente || '—' }}</dd></div>
+                <div><dt>Corriente nominal</dt><dd>{{ m.corriente || '—' }}</dd></div>
                 <div><dt>Potencia</dt><dd>{{ m.potencia || '—' }}</dd></div>
                 <div><dt>Presión de aire</dt><dd>{{ m.presion_aire || '—' }}</dd></div>
                 <div><dt>Presión de vapor</dt><dd>{{ m.presion_vapor || '—' }}</dd></div>
@@ -93,7 +94,7 @@ type Pestana = 'registro' | 'documentacion';
         <div class="tabs" role="tablist" aria-label="Secciones de la máquina">
           <button type="button" role="tab" [attr.aria-selected]="tab === 'registro'" [class.activo]="tab === 'registro'"
                   (click)="tab = 'registro'">
-            <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>Registro de fallas
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>Historial de fallas
           </button>
           <button type="button" role="tab" [attr.aria-selected]="tab === 'documentacion'" [class.activo]="tab === 'documentacion'"
                   (click)="tab = 'documentacion'">
@@ -102,12 +103,6 @@ type Pestana = 'registro' | 'documentacion';
         </div>
 
         @if (tab === 'registro') {
-          @if (api.esAdmin()) {
-            <div class="registro-falla">
-              <h2>Registrar nueva falla</h2>
-              <app-falla-form [maquinaId]="m.id" (guardado)="fallaCreada($event)" (cancelar)="null" />
-            </div>
-          }
 
           <div class="tabla-titulo">
             <h2>Historial de fallas</h2>
@@ -123,7 +118,7 @@ type Pestana = 'registro' | 'documentacion';
           <div class="filtros-fila filtros-tabla">
             <label class="buscador-icono">
               <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
-              <input type="search" placeholder="Buscar por código, descripción o responsable…"
+              <input type="search" placeholder="Buscar por código de alarma, falla o solución…"
                      aria-label="Buscar en las fallas de esta máquina" [(ngModel)]="q" (ngModelChange)="pagina = 1">
             </label>
             <select aria-label="Filtrar por código de alarma" [(ngModel)]="conAlarma" (ngModelChange)="pagina = 1">
@@ -136,14 +131,12 @@ type Pestana = 'registro' | 'documentacion';
             <table class="data-table tabla-fallas">
               <thead>
                 <tr>
-                  <th>N.°</th>
-                  <th>Fecha y hora</th>
+                  <th>N.º de fallas</th>
                   <th class="opcional">Código de alarma</th>
-                  <th class="th-falla">Descripción</th>
-                  <th class="opcional th-solucion">Causa probable</th>
-                  <th class="th-solucion">Solución</th>
-                  <th class="opcional">Responsable</th>
-                  <th>Estado</th>
+                  <th class="th-falla">Falla / error</th>
+                  <th class="th-solucion">Solución aplicada</th>
+                  <th>Causa probable</th>
+                  <th>Categoría</th>
                   <th class="th-acciones">Acciones</th>
                 </tr>
               </thead>
@@ -151,10 +144,6 @@ type Pestana = 'registro' | 'documentacion';
                 @for (f of fallasPagina; track f.id; let i = $index) {
                   <tr [attr.data-estado]="estadoFila(f)" [class.abierta]="detalleFalla?.id === f.id">
                     <td>{{ (pagina - 1) * porPagina + i + 1 }}</td>
-                    <td class="fecha">
-                      {{ larga(f.fecha_deteccion) }}
-                      <small class="subline">{{ hace(f.fecha_deteccion) }}</small>
-                    </td>
                     <td class="opcional">
                       @if (f.codigo_alarma) {
                         <span class="codigo-alarma">{{ f.codigo_alarma }}</span>
@@ -167,18 +156,16 @@ type Pestana = 'registro' | 'documentacion';
                         <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
                         <div>
                           <strong>{{ f.titulo }}</strong>
-                          <small class="subline">{{ f.codigo }}</small>
                         </div>
                       </div>
-                    </td>
-                    <td class="opcional solucion-celda">
-                      @if (f.causa_raiz) { <span class="recorte">{{ f.causa_raiz }}</span> } @else { <span class="muted">—</span> }
                     </td>
                     <td class="solucion-celda">
                       @if (f.ultima_solucion) { <span class="recorte">{{ f.ultima_solucion }}</span> } @else { <span class="sol-pendiente"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>Sin solución</span> }
                     </td>
-                    <td class="opcional">{{ f.responsable || '—' }}</td>
-                    <td><span class="tag" [class]="claseEstado(f.estado)">{{ f.estado }}</span></td>
+                    <td class="opcional solucion-celda">
+                      @if (f.causa_raiz) { <span class="recorte">{{ f.causa_raiz }}</span> } @else { <span class="muted">—</span> }
+                    </td>
+                    <td>{{ f.categoria }}</td>
                     <td class="acciones-celda">
                       <div class="row-actions iconos">
                         <button type="button" class="icon-button" title="Ver detalle" aria-label="Ver detalle" (click)="detalleFalla = f">
@@ -196,7 +183,7 @@ type Pestana = 'registro' | 'documentacion';
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="9" class="muted">
+                  <tr><td colspan="7" class="muted">
                     {{ (m.fallas?.length ?? 0) ? 'Ninguna falla coincide con la búsqueda' : 'Esta máquina no tiene fallas registradas' }}
                   </td></tr>
                 }
@@ -209,8 +196,8 @@ type Pestana = 'registro' | 'documentacion';
 
         @if (tab === 'documentacion') {
           <div class="tab-panel">
-            <h2>Fotos y documentos ({{ m.adjuntos?.length ?? 0 }})</h2>
-            <app-galeria [adjuntos]="m.adjuntos ?? []" [maquinaId]="m.id" (cambio)="cargar()" />
+            <h2>Planos y documentos PDF ({{ documentosEquipo.length }})</h2>
+            <app-galeria [adjuntos]="documentosEquipo" [soloDocumentos]="true" [maquinaId]="m.id" (cambio)="cargar()" />
           </div>
         }
       </section>
@@ -238,9 +225,6 @@ export class MaquinaDetallePage implements OnInit {
   porPagina = POR_PAGINA[0];
 
   readonly fecha = fechaCorta;
-  readonly larga = fechaLarga;
-  readonly hace = haceCuanto;
-  readonly claseEstado = claseEstadoFalla;
   readonly segmentos = [
     { valor: '', texto: 'Todas', clave: 'todas' },
     { valor: 'con', texto: 'Con solución', clave: 'con' },
@@ -262,8 +246,14 @@ export class MaquinaDetallePage implements OnInit {
     return paginar(this.fallas, this.pagina, this.porPagina);
   }
 
+  readonly limiteFotos = LIMITES.adjunto.equipo;
+
+  get documentosEquipo() {
+    return (this.m?.adjuntos ?? []).filter((a) => a.falla_id === null && a.mime === 'application/pdf');
+  }
+
   get fotosEquipo() {
-    return (this.m?.adjuntos ?? []).filter((a) => !a.falla_id);
+    return (this.m?.adjuntos ?? []).filter((a) => !a.falla_id && a.mime.startsWith("image/"));
   }
 
   get fallas(): Falla[] {
@@ -275,7 +265,7 @@ export class MaquinaDetallePage implements OnInit {
       (f) =>
         (!estado || (estado === 'con') === (f.estado === 'Resuelta')) &&
         (!this.conAlarma || (this.conAlarma === 'con') === !!f.codigo_alarma) &&
-        contiene(`${f.codigo} ${f.titulo} ${f.descripcion ?? ''} ${f.causa_raiz ?? ''} ${f.ultima_solucion ?? ''} ${f.responsable ?? ''}`, this.q),
+        contiene(`${f.codigo} ${f.codigo_alarma ?? ''} ${f.titulo} ${f.descripcion ?? ''} ${f.causa_raiz ?? ''} ${f.ultima_solucion ?? ''} ${f.responsable ?? ''}`, this.q),
     );
   }
 
@@ -307,10 +297,6 @@ export class MaquinaDetallePage implements OnInit {
     if (i >= 0) this.pagina = Math.floor(i / this.porPagina) + 1;
   }
 
-  async fallaCreada(f: Falla) {
-    await this.cargar();
-    this.detalleFalla = f;
-  }
 
   async borrar(m: Maquina) {
     const confirmacion = prompt(

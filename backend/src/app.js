@@ -14,7 +14,7 @@ import { solucionesRouter } from './routes/soluciones.js';
 import { statsRouter } from './routes/stats.js';
 import { authRouter } from './routes/auth.js';
 import { adjuntosRouter } from './routes/adjuntos.js';
-import { auth, registrar } from './auth.js';
+import { auth, admin } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
@@ -91,8 +91,8 @@ app.use('/api/tipos', auth, tiposRouter);
 app.use('/api/maquinas', auth, maquinasRouter);
 app.use('/api/fallas', auth, fallasRouter);
 app.use('/api/soluciones', auth, solucionesRouter);
-app.use('/api/stats', auth, statsRouter);
-app.use('/api/adjuntos', auth, express.json({ limit: '12mb' }), adjuntosRouter);
+app.use('/api/stats', auth, admin, statsRouter);
+app.use('/api/adjuntos', auth, express.json({ limit: '35mb' }), adjuntosRouter);
 
 
 

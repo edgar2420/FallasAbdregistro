@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { db, rows, row, ahora, transaccion } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
 import { p, texto, unoDe, entero, fecha, busqueda } from '../utils.js';
-import { admin } from '../auth.js';
+import { admin, registrarFalla } from '../auth.js';
 import { ABIERTAS_SQL, SEVERIDADES, ESTADOS_FALLA, TURNOS } from '../catalogos.js';
 import { sincronizarMaquina, siguienteCodigoFalla } from '../estado.js';
 import { normalizarSolucion } from './soluciones.js';
@@ -30,7 +30,7 @@ fallasRouter.get('/', wrap((req, res) => {
   const cond = [];
   const args = [];
   if (q) {
-    const b = busqueda(['f.codigo', 'f.titulo', 'f.descripcion', 'f.sintomas', 'f.causa_raiz',
+    const b = busqueda(['f.codigo', 'f.codigo_alarma', 'f.titulo', 'f.descripcion', 'f.sintomas', 'f.causa_raiz',
       'm.codigo', 'm.nombre', 'm.poe'], q);
     const s = busqueda(['s.descripcion', 's.repuestos'], q);
     cond.push(`(${b.sql} OR EXISTS (SELECT 1 FROM soluciones s WHERE s.falla_id = f.id AND ${s.sql}))`);
@@ -124,21 +124,35 @@ const insertarSolucion = (fallaId, s) => db.prepare(`
 `).run(fallaId, s.descripcion, p(s.repuestos), p(s.herramientas), s.tiempo_minutos, s.costo,
   p(s.tecnico), s.efectiva, p(s.preventivo), s.fecha);
 
-fallasRouter.post('/', admin, wrap((req, res) => {
-  const conSolucion = texto(req.body.solucion?.descripcion);
-  const solucion = conSolucion ? normalizarSolucion(req.body.solucion) : null;
-  const datos = normalizar(solucion?.efectiva ? { ...req.body, estado: 'Resuelta' } : req.body);
-  if (solucion?.efectiva) {
-    datos.fecha_resolucion = solucion.fecha > datos.fecha_deteccion ? solucion.fecha : datos.fecha_deteccion;
-  } else if (solucion && datos.estado === 'Abierta') {
+const solucionesNuevas = (body) => {
+  if (body.soluciones === undefined) {
+    return texto(body.solucion?.descripcion) ? [normalizarSolucion(body.solucion)] : [];
+  }
+  if (!Array.isArray(body.soluciones)) throw new HttpError(400, 'Indica una lista de soluciones');
+  return body.soluciones.map((solucion) => normalizarSolucion(solucion));
+};
+
+const aplicarSoluciones = (datos, soluciones) => {
+  if (datos.estado === 'Anulada') return;
+  const efectiva = soluciones.find((solucion) => solucion.efectiva);
+  if (efectiva && datos.estado !== 'Resuelta') {
+    datos.estado = 'Resuelta';
+    datos.fecha_resolucion = efectiva.fecha > datos.fecha_deteccion ? efectiva.fecha : datos.fecha_deteccion;
+  } else if (soluciones.length && datos.estado === 'Abierta') {
     datos.estado = 'En proceso';
   }
+};
+
+fallasRouter.post('/', registrarFalla, wrap((req, res) => {
+  const soluciones = solucionesNuevas(req.body);
+  const datos = normalizar(req.body);
+  aplicarSoluciones(datos, soluciones);
   const id = transaccion(() => {
     const codigo = codigoFalla(req.body.codigo);
     const { lastInsertRowid } = db.prepare(
       `INSERT INTO fallas (codigo, ${CAMPOS.join(',')}) VALUES (${Array(CAMPOS.length + 1).fill('?').join(',')})`,
     ).run(codigo, ...CAMPOS.map((c) => p(datos[c])));
-    if (solucion) insertarSolucion(lastInsertRowid, solucion);
+    for (const solucion of soluciones) insertarSolucion(lastInsertRowid, solucion);
     sincronizarMaquina(datos.maquina_id);
     return lastInsertRowid;
   });
@@ -148,11 +162,14 @@ fallasRouter.post('/', admin, wrap((req, res) => {
 fallasRouter.put('/:id', admin, wrap((req, res) => {
   const actual = row(obtener, Number(req.params.id));
   if (!actual) throw new HttpError(404, 'Falla no encontrada');
+  const soluciones = solucionesNuevas(req.body);
   const datos = normalizar({ ...actual, ...req.body });
+  aplicarSoluciones(datos, soluciones);
   const codigo = codigoFalla(req.body.codigo ?? actual.codigo, actual.id);
   transaccion(() => {
     db.prepare(`UPDATE fallas SET codigo = ?, ${CAMPOS.map((c) => `${c} = ?`).join(', ')}, actualizado_en = ? WHERE id = ?`)
       .run(codigo, ...CAMPOS.map((c) => p(datos[c])), ahora(), actual.id);
+    for (const solucion of soluciones) insertarSolucion(actual.id, solucion);
     if (datos.maquina_id !== actual.maquina_id) {
       db.prepare('UPDATE adjuntos SET maquina_id = ? WHERE falla_id = ?').run(datos.maquina_id, actual.id);
       sincronizarMaquina(actual.maquina_id);

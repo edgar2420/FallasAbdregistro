@@ -104,7 +104,7 @@ authRouter.post('/usuarios', auth, admin, wrap((req, res) => {
   const email = normalizarUsuario(req.body.email);
   const password = politica(req.body.password);
   if (row(db.prepare('SELECT id FROM usuarios WHERE email = ?'), email)) throw new HttpError(409, 'Ese usuario ya está registrado');
-  const rol = req.body.rol === 'admin' ? 'admin' : 'operador';
+  const rol = ['admin', 'tecnico'].includes(req.body.rol) ? req.body.rol : 'operador';
   const r = db.prepare('INSERT INTO usuarios (nombre, email, password_hash, rol, debe_cambiar) VALUES (?, ?, ?, ?, 1)')
     .run(nombre, email, crearHash(password), rol);
   registrar(req.usuario.id, 'crear_usuario', '/api/auth/usuarios', email);
@@ -118,7 +118,7 @@ authRouter.patch('/usuarios/:id', auth, admin, wrap((req, res) => {
 
   const nombre = req.body.nombre === undefined ? u.nombre : requerido(req.body.nombre, 'nombre');
   limitar({ nombre }, LIMITES.usuario);
-  const rol = ['admin', 'operador'].includes(req.body.rol) ? req.body.rol : u.rol;
+  const rol = ['admin', 'operador', 'tecnico'].includes(req.body.rol) ? req.body.rol : u.rol;
   const activo = req.body.activo === undefined ? u.activo : (req.body.activo ? 1 : 0);
   const password = req.body.password ? politica(req.body.password) : null;
 

@@ -15,7 +15,7 @@ import { Modal } from '../componentes/modal';
       <div>
         <span class="eyebrow">Administración / Accesos</span>
         <h1>Usuarios</h1>
-        <p>Los administradores registran y editan. Los operadores sólo consultan máquinas, fallas y soluciones.</p>
+        <p>El administrador gestiona todo. El técnico registra fallas. El operador consulta y busca en el historial.</p>
       </div>
       <button class="primary" type="button" (click)="creando = true">
         <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>Crear usuario
@@ -46,6 +46,7 @@ import { Modal } from '../componentes/modal';
             Rol
             <select name="rol" [(ngModel)]="draft.rol">
               <option value="operador">Operador (sólo consulta)</option>
+              <option value="tecnico">Técnico</option>
               <option value="admin">Administrador</option>
             </select>
           </label>
@@ -99,6 +100,7 @@ import { Modal } from '../componentes/modal';
           <select [attr.aria-label]="'Rol de ' + u.nombre" [ngModel]="u.rol" [disabled]="esYo(u)"
                     (ngModelChange)="rol(u, $event)">
               <option value="operador">Operador</option>
+              <option value="tecnico">Técnico</option>
               <option value="admin">Administrador</option>
             </select>
             <button type="button" [disabled]="esYo(u)" (click)="alternar(u)">{{ u.activo ? 'Desactivar' : 'Activar' }}</button>

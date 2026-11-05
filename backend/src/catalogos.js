@@ -1,5 +1,5 @@
-export const CATEGORIAS = ['Mecánica', 'Eléctrica', 'Neumática', 'Hidráulica', 'Electrónica / Control',
-  'Software / HMI', 'Operativa', 'Calidad de producto', 'Servicios (agua/vapor/aire)', 'Otra'];
+export const CATEGORIAS = ['Mecánica', 'Eléctrica', 'Neumática', 'Hidráulica', 'Electrónica',
+  'HMI', 'Operativa', 'Instrumentación', 'PLC', 'Servicios (agua/vapor/aire)', 'Otra'];
 export const SEVERIDADES = ['Baja', 'Media', 'Alta', 'Crítica'];
 export const ESTADOS_FALLA = ['Abierta', 'En proceso', 'Resuelta', 'Recurrente', 'Anulada'];
 export const ESTADOS_MAQUINA = ['Operativa', 'En falla', 'Mantenimiento', 'Fuera de servicio'];

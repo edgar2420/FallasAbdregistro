@@ -1,6 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Api } from '../api';
 import { Catalogos, Falla, Maquina, Tipo } from '../modelos';
 import { FallaDetalle } from '../componentes/falla-detalle';
@@ -8,7 +8,7 @@ import { FallaForm } from '../componentes/falla-form';
 import { Modal } from '../componentes/modal';
 import { Paginador } from '../componentes/paginador';
 import { POR_PAGINA } from '../limites';
-import { PERIODOS, conPausa, consulta, fechaLarga, haceCuanto, rangoPeriodo, slugCategoria } from '../util';
+import { PERIODOS, conPausa, consulta, rangoPeriodo, slugCategoria } from '../util';
 
 const FILTROS_VACIOS = {
   q: '',
@@ -29,7 +29,7 @@ const SEGMENTOS = [
 
 @Component({
   selector: 'app-fallas-page',
-  imports: [FormsModule, RouterLink, FallaDetalle, FallaForm, Modal, Paginador],
+  imports: [FormsModule, FallaDetalle, FallaForm, Modal, Paginador],
   template: `
     <div class="module-title">
       <div>
@@ -38,7 +38,7 @@ const SEGMENTOS = [
         <p>Cada falla con la solución que se aplicó. Haz clic en una fila para ver el detalle completo.</p>
       </div>
       <div class="row-actions">
-        @if (api.esAdmin()) {
+        @if (api.puedeRegistrar()) {
           <button class="primary" type="button" (click)="creando = true">
             <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>Registrar falla
           </button>
@@ -60,7 +60,7 @@ const SEGMENTOS = [
       <div class="filtros-fila">
         <label class="buscador-icono">
           <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
-          <input type="search" placeholder="Buscar por código (FAL-0001, AM-015-01), falla o solución…"
+          <input type="search" placeholder="Buscar por código de alarma, falla o solución…"
                  aria-label="Buscar fallas" [(ngModel)]="f.q" (ngModelChange)="buscarConPausa()">
         </label>
         <div class="segmento" role="radiogroup" aria-label="Filtrar por solución">
@@ -76,7 +76,7 @@ const SEGMENTOS = [
         <select aria-label="Máquina" [(ngModel)]="f.maquina_id" (ngModelChange)="buscar()">
           <option value="">Todas las máquinas</option>
           @for (m of maquinas; track m.id) {
-            <option [value]="m.id">{{ m.codigo }} · {{ m.nombre }}</option>
+            <option [value]="m.id">{{ m.nombre }}</option>
           }
         </select>
         <select aria-label="Tipo de máquina" [(ngModel)]="f.tipo_id" (ngModelChange)="buscar()">
@@ -115,36 +115,26 @@ const SEGMENTOS = [
         <table class="data-table tabla-fallas">
           <thead>
             <tr>
-              <th>Código</th>
-              <th class="opcional">Fecha</th>
-              <th>Máquina</th>
+              <th>N.º de fallas</th>
+              <th>Código de alarma</th>
               <th class="th-falla">Falla / error</th>
-              <th class="opcional">Categoría</th>
               <th class="th-solucion">Solución aplicada</th>
+              <th>Causa probable</th>
+              <th>Categoría</th>
             </tr>
           </thead>
           <tbody>
             @for (x of items; track x.id) {
               <tr class="clicable" tabindex="0" [attr.data-estado]="estadoFila(x)" [class.abierta]="abiertaId === x.id"
                   [attr.aria-expanded]="abiertaId === x.id" (click)="alternar(x)" (keydown.enter)="alternar(x)">
-                <td class="codigo">{{ x.codigo }}</td>
-                <td class="fecha opcional">
-                  {{ larga(x.fecha_deteccion) }}
-                  <small class="subline">{{ hace(x.fecha_deteccion) }}</small>
-                </td>
-                <td>
-                  <a class="codigo" [routerLink]="['/maquinaria', x.maquina_id]" (click)="$event.stopPropagation()">
-                    {{ x.maquina_codigo }}
-                  </a>
-                  <small class="subline">{{ x.maquina_nombre }}</small>
-                </td>
+                <td>{{ x.codigo }}</td>
+                <td>{{ x.codigo_alarma || "—" }}</td>
                 <td>
                   <div class="celda-falla">
                     <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
-                    <strong>{{ x.titulo }}</strong>
+                    <div><strong>{{ x.titulo }}</strong><small class="subline">{{ x.maquina_nombre }}</small></div>
                   </div>
                 </td>
-                <td class="opcional"><span class="cat" [attr.data-cat]="slug(x.categoria)">{{ x.categoria }}</span></td>
                 <td class="solucion-celda">
                   @switch (estadoFila(x)) {
                     @case ('resuelta') {
@@ -166,10 +156,12 @@ const SEGMENTOS = [
                     }
                   }
                 </td>
+                <td>{{ x.causa_raiz || "—" }}</td>
+                <td class="opcional"><span class="cat" [attr.data-cat]="slug(x.categoria)">{{ x.categoria }}</span></td>
               </tr>
               @if (abiertaId === x.id) {
                 <tr class="fila-detalle">
-                  <td colspan="6"><app-falla-detalle [fallaId]="x.id" (cambio)="cargar()" /></td>
+                  <td colspan="6"><app-falla-detalle [fallaId]="x.id" /></td>
                 </tr>
               }
             } @empty {
@@ -204,8 +196,6 @@ export class FallasPage implements OnInit {
 
   readonly segmentos = SEGMENTOS;
   readonly periodos = PERIODOS;
-  readonly larga = fechaLarga;
-  readonly hace = haceCuanto;
   readonly slug = slugCategoria;
   readonly buscarConPausa = conPausa(() => this.buscar());
 

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { db, rows, row, adjuntosDir } from '../db.js';
+import { db, rows, row, adjuntosDir, transaccion } from '../db.js';
 import { HttpError, wrap, requerido } from '../errors.js';
 import { texto, unoDe, entero } from '../utils.js';
 import { admin } from '../auth.js';
@@ -46,7 +46,7 @@ const SELECT = `
   LEFT JOIN usuarios u ON u.id = a.subido_por`;
 
 export const listarAdjuntos = (campo, id) =>
-  rows(db.prepare(`${SELECT} WHERE a.${campo} = ? ORDER BY datetime(a.creado_en) DESC, a.id DESC`), id);
+  rows(db.prepare(`${SELECT} WHERE a.${campo} = ? ORDER BY COALESCE(a.orden, -a.id), a.id`), id);
 
 export const archivosDe = (campo, id) =>
   rows(db.prepare(`SELECT archivo FROM adjuntos WHERE ${campo} = ?`), id).map((r) => r.archivo);
@@ -106,12 +106,9 @@ adjuntosRouter.post('/', admin, wrap((req, res) => {
   limitar({ descripcion: texto(req.body.descripcion) }, LIMITES.adjunto);
   const cuenta = (campo, id) => row(db.prepare(`SELECT COUNT(*) AS n FROM adjuntos WHERE ${campo} = ?`), id).n;
   const cuentaDirecta = (id) =>
-    row(db.prepare('SELECT COUNT(*) AS n FROM adjuntos WHERE maquina_id = ? AND falla_id IS NULL'), id).n;
+    row(db.prepare("SELECT COUNT(*) AS n FROM adjuntos WHERE maquina_id = ? AND falla_id IS NULL AND mime LIKE 'image/%'"), id).n;
   if (fallaId && cuenta('falla_id', fallaId) >= LIMITES.adjunto.por_falla) {
     throw new HttpError(409, `Cada falla admite como máximo ${LIMITES.adjunto.por_falla} fotos o documentos. Quita alguno para subir otro.`);
-  }
-  if (!fallaId && cuentaDirecta(maquinaId) >= LIMITES.adjunto.equipo) {
-    throw new HttpError(409, `El equipo admite como máximo ${LIMITES.adjunto.equipo} fotos generales (equipo y placa). Quita alguna para subir otra.`);
   }
   if (cuenta('maquina_id', maquinaId) >= LIMITES.adjunto.por_maquina) {
     throw new HttpError(409, `Cada máquina admite como máximo ${LIMITES.adjunto.por_maquina} fotos o documentos (incluidas las de sus fallas). Quita alguno para subir otro.`);
@@ -123,6 +120,10 @@ adjuntosRouter.post('/', admin, wrap((req, res) => {
   if (buffer.length > MAX_BYTES) throw new HttpError(413, `El archivo supera el máximo de ${LIMITES.adjunto.mb} MB`);
   const formato = FORMATOS.find((f) => f.es(buffer));
   if (!formato) throw new HttpError(415, 'Sólo se aceptan fotos JPG, PNG o WEBP y documentos PDF');
+
+  if (!fallaId && formato.mime.startsWith('image/') && cuentaDirecta(maquinaId) >= LIMITES.adjunto.equipo) {
+    throw new HttpError(409, `El equipo admite como máximo ${LIMITES.adjunto.equipo} fotos generales.`);
+  }
 
   const archivo = `${crypto.randomUUID()}.${formato.ext}`;
   fs.writeFileSync(path.join(adjuntosDir, archivo), buffer, { flag: 'wx' });
@@ -138,6 +139,37 @@ adjuntosRouter.post('/', admin, wrap((req, res) => {
     borrarArchivos([archivo]);
     throw e;
   }
+}));
+
+adjuntosRouter.patch('/:id/orden', admin, wrap((req, res) => {
+  const id = Number(req.params.id);
+  const direccion = unoDe(req.body.direccion, ['arriba', 'abajo'], 'direccion');
+  const destino = entero(req.body.destino_id, 'destino_id', { min: 1 });
+  if (!destino && !direccion) throw new HttpError(400, 'Indica cómo mover la foto');
+  transaccion(() => {
+    const foto = row(db.prepare("SELECT * FROM adjuntos WHERE id = ? AND mime LIKE 'image/%'"), id);
+    if (!foto) throw new HttpError(404, 'Foto no encontrada');
+    const fotos = rows(db.prepare(`
+      SELECT id, COALESCE(orden, -id) AS posicion FROM adjuntos
+      WHERE maquina_id = ? AND falla_id IS ? AND mime LIKE 'image/%'
+      ORDER BY posicion, id`), foto.maquina_id, foto.falla_id);
+    const indice = fotos.findIndex((a) => a.id === id);
+    const nuevoIndice = destino
+      ? fotos.findIndex((a) => a.id === destino)
+      : indice + (direccion === 'arriba' ? -1 : 1);
+    if (destino && nuevoIndice < 0) throw new HttpError(400, 'La foto de destino pertenece a otra galería');
+    if (!fotos[nuevoIndice] || nuevoIndice === indice) return;
+
+    const posiciones = fotos.map((a) => a.posicion);
+    fotos.splice(nuevoIndice, 0, fotos.splice(indice, 1)[0]);
+    const actualizar = db.prepare('UPDATE adjuntos SET orden = ? WHERE id = ?');
+    const primero = Math.min(indice, nuevoIndice);
+    const ultimo = Math.max(indice, nuevoIndice);
+    for (let i = primero; i <= ultimo; i++) {
+      actualizar.run(posiciones[i], fotos[i].id);
+    }
+  });
+  res.json({ ok: true });
 }));
 
 adjuntosRouter.patch('/:id', admin, wrap((req, res) => {

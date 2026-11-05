@@ -23,6 +23,9 @@ const SELECT_BASE = `
 const obtener = db.prepare(`${SELECT_BASE} WHERE m.id = ?`);
 
 maquinasRouter.get('/', wrap((req, res) => {
+  if (req.usuario.rol !== 'admin') {
+    return res.json(rows(db.prepare('SELECT id, nombre FROM maquinas ORDER BY nombre COLLATE NOCASE, id')));
+  }
   const { q, tipo_id, estado, area, departamento } = req.query;
   const cond = [];
   const args = [];
@@ -47,14 +50,14 @@ maquinasRouter.get('/', wrap((req, res) => {
     ...args, limite, (pagina - 1) * limite));
 }));
 
-maquinasRouter.get('/filtros', wrap((_req, res) => {
+maquinasRouter.get('/filtros', admin, wrap((_req, res) => {
   const distintos = (columna) => rows(db.prepare(
     `SELECT DISTINCT ${columna} AS v FROM maquinas WHERE ${columna} IS NOT NULL AND ${columna} <> '' ORDER BY v`,
   )).map((f) => f.v);
   res.json({ areas: distintos('area'), departamentos: distintos('departamento') });
 }));
 
-maquinasRouter.get('/:id', wrap((req, res) => {
+maquinasRouter.get('/:id', admin, wrap((req, res) => {
   const maquina = row(obtener, Number(req.params.id));
   if (!maquina) throw new HttpError(404, 'Máquina no encontrada');
   maquina.fallas = rows(db.prepare(`

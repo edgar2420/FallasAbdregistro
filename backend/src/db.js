@@ -58,6 +58,24 @@ agregarColumnas('maquinas', {
   presion_hidraulica: 'TEXT',
 });
 agregarColumnas('fallas', { codigo_alarma: 'TEXT' });
+agregarColumnas('adjuntos', { orden: 'INTEGER' });
+
+const { sql: usuariosSql } = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'usuarios'").get();
+if (!usuariosSql.includes("'tecnico'")) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    transaccion(() => {
+      db.exec(usuariosSql.replace(/CREATE TABLE (?:IF NOT EXISTS )?usuarios/i, 'CREATE TABLE usuarios_nueva')
+        .replace("'admin','operador'", "'admin','operador','tecnico'"));
+      const columnas = rows(db.prepare('PRAGMA table_info(usuarios)')).map((c) => c.name).join(',');
+      db.exec(`INSERT INTO usuarios_nueva (${columnas}) SELECT ${columnas} FROM usuarios;
+        DROP TABLE usuarios;
+        ALTER TABLE usuarios_nueva RENAME TO usuarios;`);
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
 
 // La categoría de falla dejó de tener una lista fija: reconstruye la tabla si todavía
 // trae el CHECK antiguo (SQLite no permite quitar un CHECK con ALTER TABLE).
@@ -65,7 +83,7 @@ const tablaFallas = row(db.prepare("SELECT sql FROM sqlite_master WHERE type = '
 if (tablaFallas?.sql && /CHECK\s*\(\s*categoria/i.test(tablaFallas.sql)) {
   const columnas = rows(db.prepare('PRAGMA table_info(fallas)')).map((c) => c.name).join(',');
   db.exec('PRAGMA foreign_keys = OFF');
-  db.exec('BEGIN');
+  db.exec('PRAGMA legacy_alter_table = ON; BEGIN');
   try {
     db.exec('ALTER TABLE fallas RENAME TO fallas_migracion_categoria');
     // Los índices se quedan atados a la tabla renombrada: se sueltan para que el
@@ -81,5 +99,42 @@ if (tablaFallas?.sql && /CHECK\s*\(\s*categoria/i.test(tablaFallas.sql)) {
     db.exec('ROLLBACK');
     throw e;
   }
-  db.exec('PRAGMA foreign_keys = ON');
+  db.exec('PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON');
 }
+
+// Algunas bases existentes conservan referencias al nombre temporal de la tabla.
+const referenciasAntiguas = rows(db.prepare(`
+  SELECT name, sql FROM sqlite_master
+  WHERE type = 'table' AND name IN ('adjuntos', 'soluciones')
+    AND sql LIKE '%fallas_migracion_categoria%'
+`));
+if (referenciasAntiguas.length) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    transaccion(() => {
+      for (const { name, sql } of referenciasAntiguas) {
+        const temporal = `${name}_reparada`;
+        const columnas = rows(db.prepare(`PRAGMA table_info(${name})`)).map((c) => c.name).join(',');
+        db.exec(sql.replace(/^CREATE TABLE (?:IF NOT EXISTS )?"?\w+"?/i, `CREATE TABLE ${temporal}`)
+          .replace(/REFERENCES\s+"?fallas_migracion_categoria"?/gi, 'REFERENCES fallas'));
+        db.exec(`INSERT INTO ${temporal} (${columnas}) SELECT ${columnas} FROM ${name};
+          DROP TABLE ${name};
+          ALTER TABLE ${temporal} RENAME TO ${name};`);
+        if (db.prepare(`PRAGMA foreign_key_check(${name})`).all().length) {
+          throw new Error(`Hay referencias inválidas en ${name}`);
+        }
+      }
+      db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+db.exec(`
+  UPDATE fallas SET categoria = CASE categoria
+    WHEN 'Electrónica / Control' THEN 'Electrónica'
+    WHEN 'Software / HMI' THEN 'HMI'
+    WHEN 'Calidad de producto' THEN 'Otra'
+  END WHERE categoria IN ('Electrónica / Control', 'Software / HMI', 'Calidad de producto');
+`);

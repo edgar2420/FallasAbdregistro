@@ -68,6 +68,7 @@
 
       <span class="nav-seccion">Principal</span>
       <nav aria-label="Secciones">
+        @if (api.esAdmin()) {
         <a routerLink="/" data-sec="tablero" routerLinkActive="active" ariaCurrentWhenActive="page"
            [routerLinkActiveOptions]="{ exact: true }"
            (click)="menuMovil.set(false)">
@@ -75,18 +76,21 @@
           <span class="nav-texto">Tablero</span>
           <span class="nav-tip" aria-hidden="true">Tablero</span>
         </a>
+        }
         <a routerLink="/fallas" data-sec="fallas" routerLinkActive="active" ariaCurrentWhenActive="page"
            (click)="menuMovil.set(false)">
           <span class="nav-icono"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg></span>
           <span class="nav-texto">Fallas</span>
           <span class="nav-tip" aria-hidden="true">Fallas</span>
         </a>
+        @if (api.esAdmin()) {
         <a routerLink="/maquinaria" data-sec="maquinaria" routerLinkActive="active" ariaCurrentWhenActive="page"
            (click)="menuMovil.set(false)">
           <span class="nav-icono"><svg class="icon" aria-hidden="true"><use href="#i-machine"></use></svg></span>
           <span class="nav-texto">Maquinaria</span>
           <span class="nav-tip" aria-hidden="true">Maquinaria</span>
         </a>
+        }
       </nav>
       @if (api.esAdmin()) {
         <span class="nav-seccion">Administración</span>
@@ -100,9 +104,9 @@
         </nav>
       }
 
-      <div class="sidebar-bottom" [attr.title]="menuCerrado() ? 'Conectado · ' + (api.esAdmin() ? 'Administrador' : 'Operador') : null">
+      <div class="sidebar-bottom" [attr.title]="menuCerrado() ? 'Conectado · ' + (api.nombreRol()) : null">
         <span class="online-dot" aria-hidden="true"></span>
-        <span class="nav-texto">Conectado · {{ api.esAdmin() ? 'Administrador' : 'Operador' }}</span>
+        <span class="nav-texto">Conectado · {{ api.nombreRol() }}</span>
       </div>
     </aside>
     @if (menuMovil()) {
@@ -123,7 +127,7 @@
             <div class="avatar" aria-hidden="true">{{ iniciales() }}</div>
             <div class="perfil-texto">
               <strong>{{ api.usuario()?.nombre }}</strong>
-              <span>{{ api.esAdmin() ? 'Administrador' : 'Operador · consulta' }}</span>
+              <span>{{ api.nombreRol() }}</span>
             </div>
           </a>
           <button class="icon-button" type="button" (click)="alternarTema()"

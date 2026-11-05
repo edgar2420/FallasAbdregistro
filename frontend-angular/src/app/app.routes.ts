@@ -10,11 +10,13 @@ import { CuentaPage } from './paginas/cuenta';
 
 const soloAdmin = () => inject(Api).esAdmin() || inject(Router).parseUrl('/');
 
+const soloAdminPagina = () => inject(Api).esAdmin() || inject(Router).parseUrl('/fallas');
+
 export const routes: Routes = [
-  { path: '', component: TableroPage, title: 'Tablero · Control de Fallas' },
+  { path: '', component: TableroPage, canActivate: [soloAdminPagina], title: 'Tablero · Control de Fallas' },
   { path: 'fallas', component: FallasPage, title: 'Fallas técnicas · Control de Fallas' },
-  { path: 'maquinaria', component: MaquinariaPage, title: 'Maquinaria · Control de Fallas' },
-  { path: 'maquinaria/:id', component: MaquinaDetallePage, title: 'Ficha de máquina · Control de Fallas' },
+  { path: 'maquinaria', component: MaquinariaPage, canActivate: [soloAdminPagina], title: 'Maquinaria · Control de Fallas' },
+  { path: 'maquinaria/:id', component: MaquinaDetallePage, canActivate: [soloAdminPagina], title: 'Ficha de máquina · Control de Fallas' },
   { path: 'soluciones', redirectTo: 'maquinaria' },
   { path: 'usuarios', component: UsuariosPage, canActivate: [soloAdmin], title: 'Usuarios · Control de Fallas' },
   { path: 'cuenta', component: CuentaPage, title: 'Mi cuenta · Control de Fallas' },

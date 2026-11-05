@@ -10,7 +10,7 @@ import { LIMITES } from '../limites';
 
 function categoriaFoto(categoria: string) {
   if (categoria === 'Eléctrica') return 'Eléctrica';
-  if (categoria === 'Electrónica / Control' || categoria === 'Software / HMI') return 'Electrónica';
+  if (categoria === 'Electrónica' || categoria === 'HMI') return 'Electrónica';
   if (['Mecánica', 'Neumática', 'Hidráulica'].includes(categoria)) return 'Mecánica';
   return 'Otra';
 }
@@ -26,7 +26,7 @@ function categoriaFoto(categoria: string) {
       <p class="muted">Cargando detalle…</p>
     } @else {
       @if (editando) {
-        <app-modal [titulo]="'Editar falla ' + f.codigo" [subtitulo]="f.maquina_codigo + ' · ' + f.maquina_nombre"
+        <app-modal [titulo]="'Editar falla ' + f.codigo" [subtitulo]="f.maquina_nombre"
                    (cerrar)="editando = false">
           <app-falla-form [falla]="f" (guardado)="editando = false; recargar()" (cancelar)="editando = false" />
         </app-modal>
@@ -63,7 +63,7 @@ function categoriaFoto(categoria: string) {
             <p class="estado-banda" data-estado="pendiente">
               <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
               Todavía no tiene solución registrada
-              @if (api.esAdmin()) {
+              @if (puedeGestionar) {
                 <button type="button" class="primary" (click)="nuevaSolucion = true">Registrar solución</button>
               }
             </p>
@@ -75,7 +75,7 @@ function categoriaFoto(categoria: string) {
             <h3 class="titulo-falla">
               <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>{{ f.titulo }}
             </h3>
-            <small class="subline">{{ f.maquina_codigo }} · {{ f.maquina_nombre }}</small>
+            <small class="subline">{{ f.maquina_nombre }}</small>
           </div>
           <div class="chips">
             <span class="tag">{{ f.categoria }}</span>
@@ -86,7 +86,7 @@ function categoriaFoto(categoria: string) {
           <div><dt>Fecha</dt><dd>{{ larga(f.fecha_deteccion) }} <small class="subline">{{ hace(f.fecha_deteccion) }}</small></dd></div>
           <div><dt>Categoría</dt><dd>{{ f.categoria }}</dd></div>
           <div>
-            <dt>Alarma HMI</dt>
+            <dt>Código de alarma</dt>
             <dd>
               @if (f.codigo_alarma) {
                 <span class="codigo-grande">{{ f.codigo_alarma }}</span>
@@ -95,12 +95,9 @@ function categoriaFoto(categoria: string) {
               }
             </dd>
           </div>
-          @if (f.causa_raiz) {
-            <div class="wide"><dt>Causa probable</dt><dd class="texto">{{ f.causa_raiz }}</dd></div>
-          }
         </dl>
 
-        @if (api.esAdmin()) {
+        @if (puedeGestionar) {
           <div class="row-actions">
             <button type="button" (click)="editando = true">Editar falla</button>
             <button type="button" (click)="nuevaSolucion = true">Registrar solución</button>
@@ -123,7 +120,7 @@ function categoriaFoto(categoria: string) {
               <p class="texto">{{ s.descripcion }}</p>
               @if (s.repuestos) { <p><b>Repuestos:</b> {{ s.repuestos }}</p> }
               @if (s.herramientas) { <p><b>Herramientas:</b> {{ s.herramientas }}</p> }
-              @if (api.esAdmin()) {
+              @if (puedeGestionar) {
                 <div class="row-actions">
                   <button type="button" (click)="solucionEditada = s">Editar</button>
                   <button type="button" class="danger" (click)="borrarSolucion(s)">Borrar</button>
@@ -134,8 +131,13 @@ function categoriaFoto(categoria: string) {
           <p class="muted">Todavía no se registró ninguna solución.</p>
         }
 
-        <h4>Fotos de la falla ({{ f.adjuntos_lista?.length ?? 0 }})</h4>
-        <app-galeria [adjuntos]="f.adjuntos_lista ?? []" [fallaId]="f.id" [maquinaId]="f.maquina_id"
+        @if (f.causa_raiz) {
+          <h4>Causa probable</h4>
+          <p class="texto">{{ f.causa_raiz }}</p>
+        }
+
+        <h4>Fotos y documentos de la falla ({{ f.adjuntos_lista?.length ?? 0 }})</h4>
+        <app-galeria [soloLectura]="!puedeGestionar" [adjuntos]="f.adjuntos_lista ?? []" [fallaId]="f.id" [maquinaId]="f.maquina_id"
                      [categoriaInicial]="catFoto(f.categoria)" [conPestanas]="false" [maximo]="maxFotos" (cambio)="recargar()" />
       </div>
     }
@@ -143,6 +145,12 @@ function categoriaFoto(categoria: string) {
 })
 export class FallaDetalle implements OnChanges {
   protected readonly api = inject(Api);
+  readonly permitirGestion = input(false);
+
+  get puedeGestionar() {
+    return this.permitirGestion() && this.api.esAdmin();
+  }
+
   readonly fallaId = input.required<number>();
   readonly cambio = output<void>();
 

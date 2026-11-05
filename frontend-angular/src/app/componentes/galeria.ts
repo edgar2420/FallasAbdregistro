@@ -26,7 +26,7 @@ function leer(archivo: Blob): Promise<string> {
 }
 
 async function prepararArchivo(archivo: File): Promise<string> {
-  if (archivo.type === 'application/pdf') {
+  if (archivo.type === 'application/pdf' || /\.pdf$/i.test(archivo.name)) {
     if (archivo.size > MAX_BYTES) throw new Error(`${archivo.name} supera el máximo de ${LIMITES.adjunto.mb} MB`);
     return leer(archivo);
   }
@@ -76,17 +76,28 @@ async function prepararArchivo(archivo: File): Promise<string> {
 
     <div class="miniaturas">
       @for (a of visibles; track a.id) {
-        <div class="mini">
+        <div class="mini" [class.mini-destino]="destinoArrastre === a.id"
+             (dragover)="sobreFoto($event, a)" (dragleave)="destinoArrastre = null" (drop)="soltar($event, a)">
           <button type="button" class="mini-btn" [title]="titulo(a)" [attr.aria-label]="'Ver ' + titulo(a)" (click)="abrir(a)">
             @if (a.mime === 'application/pdf') {
               <span class="mini-pdf">PDF</span>
             } @else if (urls.get(a.id); as url) {
-              <img [src]="url" [alt]="titulo(a)" loading="lazy">
+              <img [src]="url" [alt]="titulo(a)" loading="lazy" draggable="false">
             } @else {
               <span class="mini-pdf">…</span>
             }
           </button>
-          @if (api.esAdmin()) {
+          @if (puedeGestionar && pestana === 'Todas' && a.mime.startsWith('image/')) {
+            <div class="row-actions mini-orden">
+              <span class="mini-arrastre" draggable="true" title="Arrastrar para mover"
+                    (dragstart)="iniciarArrastre($event, a)" (dragend)="limpiarArrastre()">⠿</span>
+              <button type="button" aria-label="Mover foto arriba" title="Mover arriba"
+                      [disabled]="moviendo || !puedeMover(a, -1)" (click)="mover(a, 'arriba')">↑</button>
+              <button type="button" aria-label="Mover foto abajo" title="Mover abajo"
+                      [disabled]="moviendo || !puedeMover(a, 1)" (click)="mover(a, 'abajo')">↓</button>
+            </div>
+          }
+          @if (puedeGestionar) {
             <button type="button" class="mini-quitar" title="Quitar" [attr.aria-label]="'Quitar ' + titulo(a)"
                     (click)="borrar(a)">
               <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
@@ -94,7 +105,7 @@ async function prepararArchivo(archivo: File): Promise<string> {
           }
         </div>
       }
-      @if (api.esAdmin()) {
+      @if (puedeSubir) {
         <label class="mini mini-agregar" [class.deshabilitado]="subiendo || lleno"
                [title]="lleno ? 'Se alcanzó el máximo de ' + maximo() + ' archivos' : 'Agregar a ' + etiqueta(destino)">
           @if (subiendo) {
@@ -104,7 +115,7 @@ async function prepararArchivo(archivo: File): Promise<string> {
             <span>{{ lleno ? 'Lleno' : etiqueta(destino) }}</span>
           }
           <input type="file" hidden multiple [disabled]="subiendo || lleno"
-                 accept="image/jpeg,image/png,image/webp,application/pdf" (change)="subir($event)">
+                 [accept]="formatos" (change)="subir($event)">
         </label>
       } @else if (!visibles.length) {
         <p class="sin-fotos">Sin fotos ni documentos{{ pestana === 'Todas' ? '' : ' en ' + etiqueta(pestana) }}.</p>
@@ -116,7 +127,7 @@ async function prepararArchivo(archivo: File): Promise<string> {
         <div class="lightbox-body" (click)="$event.stopPropagation()">
           <img [src]="urls.get(a.id)" [alt]="titulo(a)">
           <div class="lightbox-info">
-            @if (api.esAdmin()) {
+            @if (puedeGestionar) {
               <input class="lightbox-desc" aria-label="Descripción" placeholder="Agregar descripción…"
                      [maxlength]="L.descripcion" [ngModel]="a.descripcion" (change)="describir(a, $any($event.target).value)">
             } @else {
@@ -127,7 +138,7 @@ async function prepararArchivo(archivo: File): Promise<string> {
               {{ fecha(a.creado_en) }} · {{ peso(a.bytes) }}
             </small>
             <div class="row-actions">
-              @if (api.esAdmin()) {
+              @if (puedeGestionar) {
                 <select aria-label="Categoría" [ngModel]="a.categoria" (ngModelChange)="recategorizar(a, $event)">
                   @for (c of categorias; track c) {
                     <option [value]="c">{{ etiqueta(c) }}</option>
@@ -150,6 +161,9 @@ export class Galeria implements OnChanges, OnDestroy {
   readonly maquinaId = input<number | null>(null);
   readonly fallaId = input<number | null>(null);
   readonly categoriaInicial = input('Otra');
+  readonly soloLectura = input(false);
+  readonly soloFotos = input(false);
+  readonly soloDocumentos = input(false);
   readonly conPestanas = input(true);
   readonly maximo = input<number>(LIMITES.adjunto.por_maquina);
   readonly cambio = output<void>();
@@ -160,18 +174,88 @@ export class Galeria implements OnChanges, OnDestroy {
   pestana = 'Todas';
   abierta: Adjunto | null = null;
   subiendo = false;
+  moviendo = false;
+  fotoArrastrada: Adjunto | null = null;
+  destinoArrastre: number | null = null;
   error = '';
 
   readonly fecha = fechaCorta;
   readonly peso = tamano;
 
+  get puedeGestionar() {
+    return !this.soloLectura() && this.api.esAdmin();
+  }
+
+  get puedeSubir() {
+    return this.puedeGestionar && (!this.soloDocumentos() || this.pestana !== 'Todas');
+  }
+
   get pestanasVisibles() {
-    return ['Todas', ...CATEGORIAS.filter((c) => this.api.esAdmin() || this.cuenta(c))];
+    return ['Todas', ...CATEGORIAS.filter((c) => this.puedeGestionar || this.cuenta(c))];
   }
 
   get visibles() {
     const todos = this.adjuntos();
     return this.pestana === 'Todas' ? todos : todos.filter((a) => a.categoria === this.pestana);
+  }
+
+  get formatos() {
+    const fotos = 'image/jpeg,image/png,image/webp';
+    const documentos = '.pdf,application/pdf';
+    if (this.soloFotos()) return fotos;
+    return this.soloDocumentos() ? documentos : fotos + ',' + documentos;
+  }
+
+  puedeMover(a: Adjunto, paso: number) {
+    const fotos = this.adjuntos().filter((foto) => foto.mime.startsWith('image/'));
+    return !!fotos[fotos.findIndex((foto) => foto.id === a.id) + paso];
+  }
+
+  iniciarArrastre(evento: DragEvent, foto: Adjunto) {
+    if (this.moviendo || !evento.dataTransfer) {
+      evento.preventDefault();
+      return;
+    }
+    this.fotoArrastrada = foto;
+    evento.dataTransfer.effectAllowed = 'move';
+    evento.dataTransfer.setData('text/plain', String(foto.id));
+  }
+
+  sobreFoto(evento: DragEvent, foto: Adjunto) {
+    if (!this.fotoArrastrada || this.fotoArrastrada.id === foto.id || !foto.mime.startsWith('image/')) return;
+    evento.preventDefault();
+    if (evento.dataTransfer) evento.dataTransfer.dropEffect = 'move';
+    this.destinoArrastre = foto.id;
+  }
+
+  limpiarArrastre() {
+    this.fotoArrastrada = null;
+    this.destinoArrastre = null;
+  }
+
+  soltar(evento: DragEvent, destino: Adjunto) {
+    const foto = this.fotoArrastrada;
+    if (!foto || this.destinoArrastre !== destino.id) return;
+    evento.preventDefault();
+    this.limpiarArrastre();
+    void this.guardarOrden(foto, { destino_id: destino.id });
+  }
+
+  mover(a: Adjunto, direccion: 'arriba' | 'abajo') {
+    return this.guardarOrden(a, { direccion });
+  }
+
+  private async guardarOrden(a: Adjunto, orden: { direccion: 'arriba' | 'abajo' } | { destino_id: number }) {
+    this.moviendo = true;
+    this.error = '';
+    try {
+      await this.api.patch(`/adjuntos/${a.id}/orden`, orden);
+      this.cambio.emit();
+    } catch (e: unknown) {
+      this.error = Api.mensaje(e, 'No se pudo mover la foto');
+    } finally {
+      this.moviendo = false;
+    }
   }
 
   get destino() {
