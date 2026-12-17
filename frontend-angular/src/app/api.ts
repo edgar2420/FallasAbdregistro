@@ -77,8 +77,14 @@ export class Api {
     return this.peticion(this.http.get(this.base + path, { ...this.opciones(), responseType: 'blob' }));
   }
 
+  /** Miniatura WEBP generada en el servidor (liviana, el navegador la guarda en caché). */
   urlMiniatura(adjuntoId: number) {
-    return `${this.base}/adjuntos/${adjuntoId}/miniatura?token=${this.token}`;
+    return `${this.base}/adjuntos/${adjuntoId}/miniatura?v=640&token=${this.token}`;
+  }
+
+  /** Archivo original: sólo para ver la foto ampliada o abrir el documento. */
+  urlArchivo(adjuntoId: number) {
+    return `${this.base}/adjuntos/${adjuntoId}/archivo?token=${this.token}`;
   }
 
   catalogos() {

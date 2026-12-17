@@ -343,3 +343,74 @@ test('se guardan varias soluciones en una sola operación de alta o edición', a
   assert.equal(detalle.datos.causa_raiz, 'Sensor sucio\nCable flojo');
   assert.equal(detalle.datos.soluciones_lista.length, 4);
 });
+
+test('listado de fallas: orden, conteos por segmento, rango de fechas inclusivo y paginación', async () => {
+  const m = (await api('POST', '/api/maquinas', { token: adminToken, body: { codigo: 'ORD-01', nombre: 'Orden' } })).datos;
+  const alta = (titulo, fecha, estado) => api('POST', '/api/fallas', {
+    token: adminToken, body: { maquina_id: m.id, titulo, fecha_deteccion: fecha, estado },
+  });
+  await alta('Primera', '2025-02-10 08:00', 'Abierta');
+  await alta('Segunda', '2025-02-11 23:59', 'Resuelta');
+  await alta('Tercera', '2025-02-12 07:00', 'En proceso');
+  await alta('Anulada', '2025-02-11 10:00', 'Anulada');
+
+  const todas = await api('GET', `/api/fallas?maquina_id=${m.id}&limite=10`, { token: adminToken });
+  assert.deepEqual(todas.datos.map((f) => f.titulo), ['Tercera', 'Segunda', 'Anulada', 'Primera']);
+  assert.equal(todas.headers.get('x-total-count'), '4');
+  assert.equal(todas.headers.get('x-conteo'), 'todas=4;con=1;sin=2');
+
+  const abiertas = await api('GET', `/api/fallas?maquina_id=${m.id}&estado=abiertas&limite=1&pagina=2`, { token: adminToken });
+  assert.equal(abiertas.headers.get('x-total-count'), '2');
+  assert.equal(abiertas.headers.get('x-conteo'), 'todas=4;con=1;sin=2');
+  assert.deepEqual(abiertas.datos.map((f) => f.titulo), ['Primera']);
+
+  // "hasta" incluye todo el día indicado, hasta las 23:59.
+  const rango = await api('GET', `/api/fallas?maquina_id=${m.id}&desde=2025-02-11&hasta=2025-02-11&limite=10`, { token: adminToken });
+  assert.deepEqual(rango.datos.map((f) => f.titulo), ['Segunda', 'Anulada']);
+
+  const sinLimite = await api('GET', `/api/fallas?maquina_id=${m.id}&q=Tercera`, { token: adminToken });
+  assert.deepEqual(sinLimite.datos.map((f) => f.titulo), ['Tercera']);
+  assert.equal(sinLimite.datos[0].maquina_codigo, 'ORD-01');
+});
+
+test('máquinas: ?resumen=1 sólo devuelve id y nombre para los desplegables', async () => {
+  const r = await api('GET', '/api/maquinas?resumen=1', { token: adminToken });
+  assert.equal(r.status, 200);
+  assert.ok(r.datos.length > 0);
+  assert.deepEqual(Object.keys(r.datos[0]).sort(), ['id', 'nombre']);
+});
+
+test('máquinas sin código: se guardan varias, "N.A" equivale a sin código y los códigos reales no se repiten', async () => {
+  const a = await api('POST', '/api/maquinas', { token: adminToken, body: { nombre: 'Sin código A' } });
+  const b = await api('POST', '/api/maquinas', { token: adminToken, body: { codigo: 'N.A.', nombre: 'Sin código B' } });
+  const c = await api('POST', '/api/maquinas', { token: adminToken, body: { codigo: 'no aplica', nombre: 'Sin código C' } });
+  assert.deepEqual([a.status, b.status, c.status], [201, 201, 201]);
+  assert.deepEqual([a.datos.codigo, b.datos.codigo, c.datos.codigo], [null, null, null]);
+  const dup = await api('POST', '/api/maquinas', { token: adminToken, body: { codigo: 'osm-01', nombre: 'Repetida' } });
+  assert.equal(dup.status, 409);
+  // Sin código se confirma el borrado escribiendo el nombre.
+  assert.equal((await api('DELETE', `/api/maquinas/${a.datos.id}?confirmar=X`, { token: adminToken })).status, 400);
+  assert.equal((await api('DELETE', `/api/maquinas/${a.datos.id}?confirmar=sin%20c%C3%B3digo%20a`, { token: adminToken })).status, 200);
+});
+
+test('migración: una base antigua con código obligatorio pasa a código opcional sin perder fallas', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const viejo = fs.mkdtempSync(path.join(os.tmpdir(), 'fallas-migra-'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const v = new DatabaseSync(path.join(viejo, 'fallas.db'));
+  v.exec(`PRAGMA foreign_keys = ON;
+    CREATE TABLE maquinas (id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT NOT NULL UNIQUE, nombre TEXT NOT NULL,
+      tipo_id INTEGER, estado TEXT NOT NULL DEFAULT 'Operativa', creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime')));
+    INSERT INTO maquinas (codigo, nombre) VALUES ('N.A', 'Vieja 1'), ('N.A..', 'Vieja 2'), ('PI-001', 'Vieja 3');`);
+  v.close();
+  const salida = execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', `
+    const { db } = await import(${JSON.stringify(new URL('../src/db.js', import.meta.url).href)});
+    db.exec("INSERT INTO fallas (maquina_id, titulo) VALUES (1, 'Falla vieja')");
+    console.log(JSON.stringify({
+      maquinas: db.prepare('SELECT codigo FROM maquinas ORDER BY id').all().map((r) => r.codigo),
+      fallas: db.prepare('SELECT COUNT(*) AS n FROM fallas').get().n,
+      fk: db.prepare('PRAGMA foreign_key_check').all().length,
+    }));`], { env: { ...process.env, DATA_DIR: viejo } }).toString();
+  assert.deepEqual(JSON.parse(salida), { maquinas: [null, null, 'PI-001'], fallas: 1, fk: 0 });
+  fs.rmSync(viejo, { recursive: true, force: true });
+});

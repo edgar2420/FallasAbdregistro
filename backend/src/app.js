@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const app = express();
 
 app.disable('x-powered-by');
+
+// Comprime JS, CSS, HTML y JSON. Hace falta porque Tailscale Funnel entrega directo desde
+// este proceso (sin pasar por Caddy). Fotos y PDF ya vienen comprimidos y se dejan igual.
+app.use(compression({ threshold: 1024 }));
 
 if (process.env.TRUST_PROXY) {
   const v = process.env.TRUST_PROXY;

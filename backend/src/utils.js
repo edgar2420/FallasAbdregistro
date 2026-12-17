@@ -58,3 +58,6 @@ export const busqueda = (columnas, q) => {
     args: columnas.map(() => patron),
   };
 };
+
+/** Valores de relleno que significan "sin código": N.A, N.A., NO APLICA, S/C, SIN CÓDIGO, "-". */
+export const SIN_CODIGO = /^\s*(N\.?\s*A\.*|NO\s+APLICA|SIN\s+C[OÓ]DIGO|S\/C|-+)\s*$/i;

@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../api';
-import { Catalogos, Maquina, Tipo } from '../modelos';
+import { Maquina } from '../modelos';
 import { LIMITES } from '../limites';
 
 const VACIA = {
@@ -9,7 +9,6 @@ const VACIA = {
   nombre: '',
   departamento: '',
   area: '',
-  tipo_id: null as number | null,
   marca: '',
   modelo: '',
   num_serie: '',
@@ -36,8 +35,9 @@ const VACIA = {
 
       <h4>Datos de la placa</h4>
       <div class="crud-grid tres">
-        <label>Código *
-          <input name="codigo" [maxlength]="L.codigo" required autocapitalize="characters" placeholder="AM-015-01" [(ngModel)]="d.codigo">
+        <label>Código
+          <input name="codigo" [maxlength]="L.codigo" autocapitalize="characters" placeholder="AM-015-01 (vacío si no tiene)"
+                 [(ngModel)]="d.codigo">
         </label>
         <label class="dos">Equipo *
           <input name="nombre" [maxlength]="L.nombre" required placeholder="Osmosis inversa IPA" [(ngModel)]="d.nombre">
@@ -46,14 +46,6 @@ const VACIA = {
           <input name="departamento" [maxlength]="L.departamento" placeholder="Servicios de apoyo" [(ngModel)]="d.departamento">
         </label>
         <label>Área<input name="area" [maxlength]="L.area" placeholder="Osmosis" [(ngModel)]="d.area"></label>
-        <label>Tipo
-          <select name="tipo" [(ngModel)]="d.tipo_id">
-            <option [ngValue]="null">Sin tipo</option>
-            @for (t of tipos; track t.id) {
-              <option [ngValue]="t.id">{{ t.nombre }}</option>
-            }
-          </select>
-        </label>
         <label>Marca<input name="marca" [maxlength]="L.marca" placeholder="N.A" [(ngModel)]="d.marca"></label>
         <label>Modelo<input name="modelo" [maxlength]="L.modelo" placeholder="DP-050-SV" [(ngModel)]="d.modelo"></label>
         <label>Serie<input name="serie" [maxlength]="L.num_serie" placeholder="N.A" [(ngModel)]="d.num_serie"></label>
@@ -61,7 +53,9 @@ const VACIA = {
         <label class="dos">Ref. (POE)
           <input name="poe" [maxlength]="L.poe" placeholder="ASA-POE-003" [(ngModel)]="d.poe">
         </label>
-        <label class="dos">Año<input name="anio" type="number" min="1900" [(ngModel)]="d.anio"></label>
+        <label class="dos">Año de fabricación
+          <input name="anio" type="number" min="1900" [max]="anioMax" placeholder="2015" [(ngModel)]="d.anio">
+        </label>
       </div>
 
       <h4>Datos eléctricos y de servicios</h4>
@@ -92,28 +86,22 @@ export class MaquinaForm implements OnInit {
 
   readonly L = LIMITES.maquina;
   d = { ...VACIA };
-  tipos: Tipo[] = [];
-  cat?: Catalogos;
+  readonly anioMax = new Date().getFullYear() + 1;
   error = '';
   guardando = false;
 
-  async ngOnInit() {
+  ngOnInit() {
     const m = this.maquina();
     if (m) {
       this.d = Object.fromEntries(
         Object.keys(VACIA).map((k) => [k, (m as unknown as Record<string, unknown>)[k] ?? (VACIA as Record<string, unknown>)[k]]),
       ) as typeof VACIA;
     }
-    try {
-      [this.tipos, this.cat] = await Promise.all([this.api.get<Tipo[]>('/tipos'), this.api.catalogos()]);
-    } catch (e: unknown) {
-      this.error = Api.mensaje(e, 'No se pudieron cargar los tipos de máquina');
-    }
   }
 
   async guardar() {
-    if (!this.d.codigo.trim() || !this.d.nombre.trim()) {
-      this.error = 'El código y el nombre del equipo son obligatorios';
+    if (!this.d.nombre.trim()) {
+      this.error = 'El nombre del equipo es obligatorio';
       return;
     }
     this.error = '';

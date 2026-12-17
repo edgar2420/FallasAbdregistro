@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { db, rows, row } from '../db.js';
+import { sql, rows, row } from '../db.js';
 import { HttpError, wrap, requerido } from '../errors.js';
 import { p, texto } from '../utils.js';
 import { admin } from '../auth.js';
@@ -7,16 +7,16 @@ import { LIMITES, limitar } from '../limites.js';
 
 export const tiposRouter = Router();
 
-const listar = db.prepare(`
+const listar = sql(`
   SELECT t.*, (SELECT COUNT(*) FROM maquinas m WHERE m.tipo_id = t.id) AS maquinas
   FROM tipos_maquina t ORDER BY t.nombre
 `);
-const obtener = db.prepare('SELECT * FROM tipos_maquina WHERE id = ?');
-const crear = db.prepare('INSERT INTO tipos_maquina (nombre, descripcion) VALUES (?, ?)');
-const actualizar = db.prepare('UPDATE tipos_maquina SET nombre = ?, descripcion = ? WHERE id = ?');
-const borrar = db.prepare('DELETE FROM tipos_maquina WHERE id = ?');
+const obtener = sql('SELECT * FROM tipos_maquina WHERE id = ?');
+const crear = sql('INSERT INTO tipos_maquina (nombre, descripcion) VALUES (?, ?)');
+const actualizar = sql('UPDATE tipos_maquina SET nombre = ?, descripcion = ? WHERE id = ?');
+const borrar = sql('DELETE FROM tipos_maquina WHERE id = ?');
 const duplicado = (nombre, id = 0) =>
-  row(db.prepare('SELECT id FROM tipos_maquina WHERE nombre = ? COLLATE NOCASE AND id <> ?'), nombre, id);
+  row(sql('SELECT id FROM tipos_maquina WHERE nombre = ? COLLATE NOCASE AND id <> ?'), nombre, id);
 
 tiposRouter.get('/', wrap((req, res) => res.json(rows(listar))));
 

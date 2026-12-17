@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../api';
-import { Falla, Maquina } from '../modelos';
+import { Falla, Maquina, Solucion } from '../modelos';
 import { aInputFecha } from '../util';
 import { LIMITES } from '../limites';
 
@@ -38,6 +38,9 @@ function hoyLocal() {
     .bloque-falla h3 { margin: 0; font-size: 1rem; }
     .entrada-falla { background: var(--surface); }
     .entrada-falla textarea { min-height: 64px; }
+    .entrada-falla.borrada { opacity: 0.55; }
+    .entrada-falla.borrada textarea { text-decoration: line-through; }
+    .aviso-borrado { color: var(--danger, #b91c1c); font-size: 12px; }
 
     .cabecera-entrada, .entrada-falla .estado-solucion {
       display: flex;
@@ -140,6 +143,31 @@ function hoyLocal() {
         </section>
 
         <section class="bloque-falla" aria-labelledby="titulo-soluciones">
+          @if (falla()) {
+            <h3 id="titulo-registradas">Soluciones registradas</h3>
+            @for (s of registradas; track s.id; let i = $index) {
+              <div class="entrada-falla" [class.borrada]="s.borrar">
+                <div class="cabecera-entrada">
+                  <label [for]="'registrada_' + i">Solución registrada {{ i + 1 }}</label>
+                  <button type="button" class="quitar-entrada"
+                          [attr.aria-label]="(s.borrar ? 'Conservar' : 'Borrar') + ' la solución registrada ' + (i + 1)"
+                          [title]="s.borrar ? 'Conservar esta solución' : 'Borrar esta solución al guardar'"
+                          (click)="s.borrar = !s.borrar">{{ s.borrar ? '↺' : '×' }}</button>
+                </div>
+                <textarea [id]="'registrada_' + i" [name]="'registrada_' + i" [maxlength]="L.solucion.descripcion"
+                          [disabled]="s.borrar" [(ngModel)]="s.descripcion"></textarea>
+                <label class="estado-solucion">
+                  <input type="checkbox" [name]="'registrada_efectiva_' + i" [disabled]="s.borrar" [(ngModel)]="s.efectiva">
+                  Efectiva
+                </label>
+                @if (s.borrar) {
+                  <small class="aviso-borrado">Se borrará al guardar. Pulsa ↺ para conservarla.</small>
+                }
+              </div>
+            } @empty {
+              <p class="muted">Todavía no tiene soluciones registradas.</p>
+            }
+          }
           <h3 id="titulo-soluciones">{{ falla() ? 'Nuevas soluciones' : 'Soluciones aplicadas' }}</h3>
           @for (solucion of soluciones; track solucion; let i = $index) {
             <div class="entrada-falla">
@@ -222,6 +250,8 @@ export class FallaForm implements OnInit {
   };
   causas = [{ texto: '' }];
   soluciones = [{ descripcion: '', efectiva: true }];
+  /** Soluciones ya guardadas (sólo al editar): se corrigen o se marcan para borrar. */
+  registradas: { id: number; descripcion: string; efectiva: boolean; borrar: boolean; antes: Solucion }[] = [];
 
   async ngOnInit() {
     const f = this.falla();
@@ -244,12 +274,16 @@ export class FallaForm implements OnInit {
       this.d.responsable = this.api.usuario()?.nombre ?? '';
     }
     try {
-      const [catalogos, maquinas] = await Promise.all([
+      const [catalogos, maquinas, registradas] = await Promise.all([
         this.api.catalogos(),
-        this.maquinaId() ? [] : this.api.get<Maquina[]>('/maquinas'),
+        this.maquinaId() ? [] : this.api.get<Maquina[]>('/maquinas?resumen=1'),
+        f ? this.api.get<Solucion[]>(`/fallas/${f.id}/soluciones`) : [],
       ]);
       this.categorias = catalogos.categorias;
       this.maquinas = maquinas;
+      this.registradas = registradas.map((s) => ({
+        id: s.id, descripcion: s.descripcion, efectiva: !!s.efectiva, borrar: false, antes: s,
+      }));
     } catch (e: unknown) {
       this.error = Api.mensaje(e, 'No se pudieron cargar las opciones de registro');
     }
@@ -271,6 +305,10 @@ export class FallaForm implements OnInit {
       this.error = 'Describe la solución aplicada';
       return;
     }
+    if (this.registradas.some((s) => !s.borrar && !s.descripcion.trim())) {
+      this.error = 'Una solución registrada quedó vacía: escribe su texto o márcala para borrar (×)';
+      return;
+    }
     this.error = '';
     this.guardando = true;
     try {
@@ -282,6 +320,7 @@ export class FallaForm implements OnInit {
         fecha_deteccion: `${this.d.fecha}T${hora}`,
         codigo_alarma: this.conAlarma ? this.d.codigo_alarma.trim() : '',
       };
+      if (f) await this.guardarRegistradas();
       const r = f
         ? await this.api.put<Falla>(`/fallas/${f.id}`, datos)
         : await this.api.post<Falla>('/fallas', datos);
@@ -290,6 +329,20 @@ export class FallaForm implements OnInit {
       this.error = Api.mensaje(e, 'No se pudo guardar la falla');
     } finally {
       this.guardando = false;
+    }
+  }
+
+  /** Aplica las correcciones y borrados de soluciones ya registradas. */
+  private async guardarRegistradas() {
+    // Cada paso se refleja en la lista al terminar: si algo falla a medias, reintentar no repite lo hecho.
+    for (const s of [...this.registradas]) {
+      if (s.borrar) {
+        await this.api.delete(`/soluciones/${s.id}`);
+        this.registradas = this.registradas.filter((x) => x !== s);
+      } else if (s.descripcion.trim() !== s.antes.descripcion || s.efectiva !== !!s.antes.efectiva) {
+        await this.api.put(`/soluciones/${s.id}`, { descripcion: s.descripcion.trim(), efectiva: s.efectiva });
+        s.antes = { ...s.antes, descripcion: s.descripcion.trim(), efectiva: s.efectiva ? 1 : 0 };
+      }
     }
   }
 }

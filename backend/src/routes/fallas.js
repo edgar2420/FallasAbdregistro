@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { db, rows, row, ahora, transaccion } from '../db.js';
+import { sql, rows, row, ahora, transaccion } from '../db.js';
 import { HttpError, wrap } from '../errors.js';
 import { p, texto, unoDe, entero, fecha, busqueda } from '../utils.js';
 import { admin, registrarFalla } from '../auth.js';
-import { ABIERTAS_SQL, SEVERIDADES, ESTADOS_FALLA, TURNOS } from '../catalogos.js';
+import { ABIERTAS, ABIERTAS_SQL, SEVERIDADES, ESTADOS_FALLA, TURNOS } from '../catalogos.js';
 import { sincronizarMaquina, siguienteCodigoFalla } from '../estado.js';
 import { normalizarSolucion } from './soluciones.js';
 import { LIMITES, limitar } from '../limites.js';
@@ -11,19 +11,37 @@ import { archivosDe, borrarArchivos, listarAdjuntos } from './adjuntos.js';
 
 export const fallasRouter = Router();
 
+const COLUMNAS_FALLA = `
+  f.*, m.codigo AS maquina_codigo, m.nombre AS maquina_nombre, m.area AS maquina_area,
+  t.nombre AS maquina_tipo,
+  (SELECT COUNT(*) FROM soluciones s WHERE s.falla_id = f.id) AS soluciones,
+  (SELECT s.descripcion FROM soluciones s WHERE s.falla_id = f.id
+     ORDER BY s.efectiva DESC, s.fecha DESC, s.id DESC LIMIT 1) AS ultima_solucion,
+  (SELECT COUNT(*) FROM adjuntos a WHERE a.falla_id = f.id) AS adjuntos`;
+
 export const SELECT_FALLAS = `
-  SELECT f.*, m.codigo AS maquina_codigo, m.nombre AS maquina_nombre, m.area AS maquina_area,
-         t.nombre AS maquina_tipo,
-         (SELECT COUNT(*) FROM soluciones s WHERE s.falla_id = f.id) AS soluciones,
-         (SELECT s.descripcion FROM soluciones s WHERE s.falla_id = f.id
-            ORDER BY s.efectiva DESC, datetime(s.fecha) DESC, s.id DESC LIMIT 1) AS ultima_solucion,
-         (SELECT COUNT(*) FROM adjuntos a WHERE a.falla_id = f.id) AS adjuntos
+  SELECT ${COLUMNAS_FALLA}
   FROM fallas f
   JOIN maquinas m ON m.id = f.maquina_id
   LEFT JOIN tipos_maquina t ON t.id = m.tipo_id
 `;
-const obtener = db.prepare(`${SELECT_FALLAS} WHERE f.id = ?`);
-const listarSoluciones = db.prepare('SELECT * FROM soluciones WHERE falla_id = ? ORDER BY datetime(fecha) DESC, id DESC');
+const ORDEN = 'ORDER BY f.fecha_deteccion DESC, f.id DESC';
+const obtener = sql(`${SELECT_FALLAS} WHERE f.id = ?`);
+const listarSoluciones = sql('SELECT * FROM soluciones WHERE falla_id = ? ORDER BY fecha DESC, id DESC');
+
+// Primero elige los id de la página (recorriendo el índice de fecha) y sólo después
+// calcula las subconsultas de soluciones y adjuntos para esas filas.
+const pagina = (desdeFallas, where, limite) => `
+  WITH ids AS MATERIALIZED (
+    SELECT f.id ${desdeFallas} ${where}
+    ${ORDEN} LIMIT ${limite ? '? OFFSET ?' : '-1'}
+  )
+  SELECT ${COLUMNAS_FALLA}
+  FROM ids
+  CROSS JOIN fallas f ON f.id = ids.id
+  JOIN maquinas m ON m.id = f.maquina_id
+  LEFT JOIN tipos_maquina t ON t.id = m.tipo_id
+  ${ORDEN}`;
 
 fallasRouter.get('/', wrap((req, res) => {
   const { q, maquina_id, tipo_id, categoria, severidad, estado, desde, hasta } = req.query;
@@ -40,29 +58,29 @@ fallasRouter.get('/', wrap((req, res) => {
   if (tipo_id) { cond.push('m.tipo_id = ?'); args.push(Number(tipo_id) || 0); }
   if (categoria) { cond.push('f.categoria = ?'); args.push(String(categoria)); }
   if (severidad) { cond.push('f.severidad = ?'); args.push(String(severidad)); }
-  if (desde) { cond.push('date(f.fecha_deteccion) >= date(?)'); args.push(fecha(desde, 'desde')); }
-  if (hasta) { cond.push('date(f.fecha_deteccion) <= date(?)'); args.push(fecha(hasta, 'hasta')); }
+  // fecha() devuelve 'AAAA-MM-DD 00:00:00'; la comparación de texto usa el índice de fecha.
+  if (desde) { cond.push('f.fecha_deteccion >= ?'); args.push(fecha(desde, 'desde')); }
+  if (hasta) { cond.push("f.fecha_deteccion < date(?, '+1 day')"); args.push(fecha(hasta, 'hasta')); }
   const whereBase = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
+  // El JOIN con máquinas sólo hace falta si se filtra por columnas de la máquina.
+  const desdeFallas = `FROM fallas f ${q || tipo_id ? 'JOIN maquinas m ON m.id = f.maquina_id' : ''}`;
   const argsBase = [...args];
   if (estado === 'abiertas') cond.push(`f.estado IN ${ABIERTAS_SQL}`);
   else if (estado) { cond.push('f.estado = ?'); args.push(String(estado)); }
   const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
   const limite = entero(req.query.limite, 'limite', { min: 1, max: 200 });
-  if (!limite) {
-    return res.json(rows(db.prepare(`${SELECT_FALLAS} ${where} ORDER BY datetime(f.fecha_deteccion) DESC, f.id DESC`), ...args));
-  }
-  const pagina = entero(req.query.pagina, 'pagina', { min: 1 }) ?? 1;
-  const { total } = row(db.prepare(`
-    SELECT COUNT(*) AS total FROM fallas f JOIN maquinas m ON m.id = f.maquina_id ${where}`), ...args);
-  const conteo = row(db.prepare(`
-    SELECT IFNULL(SUM(CASE WHEN f.estado = 'Resuelta' THEN 1 ELSE 0 END), 0) AS con,
-           IFNULL(SUM(CASE WHEN f.estado IN ${ABIERTAS_SQL} THEN 1 ELSE 0 END), 0) AS sin,
-           COUNT(*) AS todas
-    FROM fallas f JOIN maquinas m ON m.id = f.maquina_id ${whereBase}`), ...argsBase);
-  res.setHeader('X-Total-Count', String(total));
+  if (!limite) return res.json(rows(sql(pagina(desdeFallas, where, false)), ...args));
+
+  const numPagina = entero(req.query.pagina, 'pagina', { min: 1 }) ?? 1;
+  // Un solo recorrido (por el índice de estado) da los conteos de los segmentos y el total filtrado.
+  const porEstado = new Map(rows(sql(`SELECT f.estado, COUNT(*) AS n ${desdeFallas} ${whereBase} GROUP BY f.estado`),
+    ...argsBase).map((r) => [r.estado, r.n]));
+  const suma = (estados) => estados.reduce((t, e) => t + (porEstado.get(e) ?? 0), 0);
+  const conteo = { todas: suma([...porEstado.keys()]), con: suma(['Resuelta']), sin: suma(ABIERTAS) };
+  conteo.total = estado === 'abiertas' ? conteo.sin : estado ? suma([String(estado)]) : conteo.todas;
+  res.setHeader('X-Total-Count', String(conteo.total));
   res.setHeader('X-Conteo', `todas=${conteo.todas};con=${conteo.con};sin=${conteo.sin}`);
-  res.json(rows(db.prepare(`${SELECT_FALLAS} ${where}
-    ORDER BY datetime(f.fecha_deteccion) DESC, f.id DESC LIMIT ? OFFSET ?`), ...args, limite, (pagina - 1) * limite));
+  res.json(rows(sql(pagina(desdeFallas, where, true)), ...args, limite, (numPagina - 1) * limite));
 }));
 
 fallasRouter.get('/:id', wrap((req, res) => {
@@ -98,7 +116,7 @@ const normalizar = (v) => {
   if (!d.titulo) throw new HttpError(400, 'El campo "titulo" es obligatorio');
   limitar(d, LIMITES.falla);
   if (!d.maquina_id) throw new HttpError(400, 'El campo "maquina_id" es obligatorio');
-  if (!row(db.prepare('SELECT id FROM maquinas WHERE id = ?'), d.maquina_id)) {
+  if (!row(sql('SELECT id FROM maquinas WHERE id = ?'), d.maquina_id)) {
     throw new HttpError(400, 'La máquina indicada no existe');
   }
   if (d.estado === 'Resuelta') d.fecha_resolucion ||= ahora();
@@ -111,13 +129,13 @@ const normalizar = (v) => {
 
 const codigoFalla = (valor, id = 0) => {
   const codigo = limitar({ codigo: texto(valor) }, LIMITES.falla).codigo || siguienteCodigoFalla();
-  if (row(db.prepare('SELECT id FROM fallas WHERE codigo = ? COLLATE NOCASE AND id <> ?'), codigo, id)) {
+  if (row(sql('SELECT id FROM fallas WHERE codigo = ? COLLATE NOCASE AND id <> ?'), codigo, id)) {
     throw new HttpError(409, `Ya existe otra falla con el código "${codigo}"`);
   }
   return codigo;
 };
 
-const insertarSolucion = (fallaId, s) => db.prepare(`
+const insertarSolucion = (fallaId, s) => sql(`
   INSERT INTO soluciones (falla_id, descripcion, repuestos, herramientas, tiempo_minutos, costo,
                           tecnico, efectiva, preventivo, fecha)
   VALUES (?,?,?,?,?,?,?,?,?,?)
@@ -149,7 +167,7 @@ fallasRouter.post('/', registrarFalla, wrap((req, res) => {
   aplicarSoluciones(datos, soluciones);
   const id = transaccion(() => {
     const codigo = codigoFalla(req.body.codigo);
-    const { lastInsertRowid } = db.prepare(
+    const { lastInsertRowid } = sql(
       `INSERT INTO fallas (codigo, ${CAMPOS.join(',')}) VALUES (${Array(CAMPOS.length + 1).fill('?').join(',')})`,
     ).run(codigo, ...CAMPOS.map((c) => p(datos[c])));
     for (const solucion of soluciones) insertarSolucion(lastInsertRowid, solucion);
@@ -167,11 +185,11 @@ fallasRouter.put('/:id', admin, wrap((req, res) => {
   aplicarSoluciones(datos, soluciones);
   const codigo = codigoFalla(req.body.codigo ?? actual.codigo, actual.id);
   transaccion(() => {
-    db.prepare(`UPDATE fallas SET codigo = ?, ${CAMPOS.map((c) => `${c} = ?`).join(', ')}, actualizado_en = ? WHERE id = ?`)
+    sql(`UPDATE fallas SET codigo = ?, ${CAMPOS.map((c) => `${c} = ?`).join(', ')}, actualizado_en = ? WHERE id = ?`)
       .run(codigo, ...CAMPOS.map((c) => p(datos[c])), ahora(), actual.id);
     for (const solucion of soluciones) insertarSolucion(actual.id, solucion);
     if (datos.maquina_id !== actual.maquina_id) {
-      db.prepare('UPDATE adjuntos SET maquina_id = ? WHERE falla_id = ?').run(datos.maquina_id, actual.id);
+      sql('UPDATE adjuntos SET maquina_id = ? WHERE falla_id = ?').run(datos.maquina_id, actual.id);
       sincronizarMaquina(actual.maquina_id);
     }
     sincronizarMaquina(datos.maquina_id);
@@ -184,7 +202,7 @@ fallasRouter.delete('/:id', admin, wrap((req, res) => {
   if (!actual) throw new HttpError(404, 'Falla no encontrada');
   const archivos = archivosDe('falla_id', actual.id);
   transaccion(() => {
-    db.prepare('DELETE FROM fallas WHERE id = ?').run(actual.id);
+    sql('DELETE FROM fallas WHERE id = ?').run(actual.id);
     sincronizarMaquina(actual.maquina_id);
   });
   borrarArchivos(archivos);
@@ -203,13 +221,13 @@ fallasRouter.post('/:id/soluciones', admin, wrap((req, res) => {
     const { lastInsertRowid } = insertarSolucion(falla.id, s);
     if (s.efectiva && !['Resuelta', 'Anulada'].includes(falla.estado)) {
       const cierre = s.fecha > falla.fecha_deteccion ? s.fecha : ahora();
-      db.prepare('UPDATE fallas SET estado = ?, fecha_resolucion = ?, actualizado_en = ? WHERE id = ?')
+      sql('UPDATE fallas SET estado = ?, fecha_resolucion = ?, actualizado_en = ? WHERE id = ?')
         .run('Resuelta', cierre, ahora(), falla.id);
     } else if (!s.efectiva && falla.estado === 'Abierta') {
-      db.prepare('UPDATE fallas SET estado = ?, actualizado_en = ? WHERE id = ?').run('En proceso', ahora(), falla.id);
+      sql('UPDATE fallas SET estado = ?, actualizado_en = ? WHERE id = ?').run('En proceso', ahora(), falla.id);
     }
     sincronizarMaquina(falla.maquina_id);
     return lastInsertRowid;
   });
-  res.status(201).json(row(db.prepare('SELECT * FROM soluciones WHERE id = ?'), id));
+  res.status(201).json(row(sql('SELECT * FROM soluciones WHERE id = ?'), id));
 }));

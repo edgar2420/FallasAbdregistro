@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db, row, ahora } from './db.js';
+import { sql, row, ahora } from './db.js';
 import { HttpError } from './errors.js';
 
 const SESION_DIAS = 7;
@@ -29,10 +29,10 @@ export const politica = (password) => {
 
 export const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
-const buscarSesion = db.prepare(`
+const buscarSesion = sql(`
   SELECT s.token, s.expira_en, u.id, u.nombre, u.email, u.rol, u.activo, u.debe_cambiar, u.ultimo_acceso
   FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id WHERE s.token = ?`);
-const insertarActividad = db.prepare(
+const insertarActividad = sql(
   'INSERT INTO actividad_usuarios (usuario_id, accion, ruta, detalle) VALUES (?, ?, ?, ?)');
 
 export const registrar = (usuarioId, accion, ruta, detalle = null) =>
@@ -83,26 +83,26 @@ export const registrarFalla = (req, res, next) =>
 export const iniciarSesion = (usuarioId) => {
   const token = crypto.randomBytes(32).toString('hex');
   const expira = new Date(Date.now() + 1000 * 60 * 60 * 24 * SESION_DIAS).toISOString();
-  db.prepare('INSERT INTO sesiones (token, usuario_id, expira_en) VALUES (?, ?, ?)').run(hashToken(token), usuarioId, expira);
-  db.prepare('UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?').run(ahora(), usuarioId);
+  sql('INSERT INTO sesiones (token, usuario_id, expira_en) VALUES (?, ?, ?)').run(hashToken(token), usuarioId, expira);
+  sql('UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?').run(ahora(), usuarioId);
   return token;
 };
 
 export const cerrarSesiones = (usuarioId, exceptoToken = null) => {
-  if (exceptoToken) db.prepare('DELETE FROM sesiones WHERE usuario_id = ? AND token <> ?').run(usuarioId, exceptoToken);
-  else db.prepare('DELETE FROM sesiones WHERE usuario_id = ?').run(usuarioId);
+  if (exceptoToken) sql('DELETE FROM sesiones WHERE usuario_id = ? AND token <> ?').run(usuarioId, exceptoToken);
+  else sql('DELETE FROM sesiones WHERE usuario_id = ?').run(usuarioId);
 };
 
 export const limpiar = () => {
-  db.prepare('DELETE FROM sesiones WHERE expira_en < ?').run(new Date().toISOString());
-  db.prepare(`DELETE FROM actividad_usuarios WHERE creado_en < datetime('now','localtime', ?)`)
+  sql('DELETE FROM sesiones WHERE expira_en < ?').run(new Date().toISOString());
+  sql(`DELETE FROM actividad_usuarios WHERE creado_en < datetime('now','localtime', ?)`)
     .run(`-${ACTIVIDAD_DIAS} days`);
 };
 
 export const asegurarAdmin = () => {
-  if (row(db.prepare('SELECT COUNT(*) AS n FROM usuarios')).n > 0) return;
+  if (row(sql('SELECT COUNT(*) AS n FROM usuarios')).n > 0) return;
   const clave = process.env.ADMIN_PASSWORD || 'Admin1234!';
-  db.prepare('INSERT INTO usuarios (nombre, email, password_hash, rol, debe_cambiar) VALUES (?, ?, ?, ?, 1)')
+  sql('INSERT INTO usuarios (nombre, email, password_hash, rol, debe_cambiar) VALUES (?, ?, ?, ?, 1)')
     .run('Administrador', 'admin', crearHash(clave), 'admin');
   console.log(process.env.ADMIN_PASSWORD
     ? 'Se creó el usuario "admin" con la contraseña de ADMIN_PASSWORD.'

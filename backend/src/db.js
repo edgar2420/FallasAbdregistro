@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SIN_CODIGO } from './utils.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -14,6 +15,18 @@ fs.mkdirSync(adjuntosDir, { recursive: true });
 export const db = new DatabaseSync(path.join(dataDir, 'fallas.db'));
 db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
 db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+
+// Caché de sentencias preparadas: compilar el SQL en cada petición cuesta más que ejecutarlo.
+const sentencias = new Map();
+export const sql = (texto) => {
+  let st = sentencias.get(texto);
+  if (!st) {
+    if (sentencias.size > 500) sentencias.clear();
+    st = db.prepare(texto);
+    sentencias.set(texto, st);
+  }
+  return st;
+};
 
 export const rows = (stmt, ...params) => stmt.all(...params).map((r) => ({ ...r }));
 export const row = (stmt, ...params) => {
@@ -77,6 +90,32 @@ if (!usuariosSql.includes("'tecnico'")) {
   }
 }
 
+// Hay máquinas sin código asignado: la columna pasa de NOT NULL a opcional (sigue siendo única).
+const { sql: maquinasSql } = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'maquinas'").get();
+if (/codigo\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(maquinasSql)) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    transaccion(() => {
+      db.exec(maquinasSql
+        .replace(/CREATE TABLE (?:IF NOT EXISTS )?"?maquinas"?/i, 'CREATE TABLE maquinas_nueva')
+        .replace(/codigo(\s+)TEXT\s+NOT\s+NULL\s+UNIQUE/i, 'codigo$1TEXT UNIQUE'));
+      const columnas = rows(db.prepare('PRAGMA table_info(maquinas)')).map((c) => c.name).join(',');
+      db.exec(`INSERT INTO maquinas_nueva (${columnas}) SELECT ${columnas} FROM maquinas;
+        DROP TABLE maquinas;
+        ALTER TABLE maquinas_nueva RENAME TO maquinas;`);
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Referencias inválidas tras migrar maquinas');
+    });
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+// Los códigos de relleno ("N.A", "N.A.", "NO APLICA"…) se usaban porque el código era obligatorio.
+for (const { id, codigo } of rows(db.prepare('SELECT id, codigo FROM maquinas WHERE codigo IS NOT NULL'))) {
+  if (SIN_CODIGO.test(codigo)) {
+    db.prepare('UPDATE maquinas SET codigo = NULL WHERE id = ?').run(id);
+  }
+}
+
 // La categoría de falla dejó de tener una lista fija: reconstruye la tabla si todavía
 // trae el CHECK antiguo (SQLite no permite quitar un CHECK con ALTER TABLE).
 const tablaFallas = row(db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fallas'"));
@@ -91,6 +130,8 @@ if (tablaFallas?.sql && /CHECK\s*\(\s*categoria/i.test(tablaFallas.sql)) {
     db.exec('DROP INDEX IF EXISTS idx_fallas_maquina');
     db.exec('DROP INDEX IF EXISTS idx_fallas_estado');
     db.exec('DROP INDEX IF EXISTS idx_fallas_fecha');
+    db.exec('DROP INDEX IF EXISTS idx_fallas_maquina_estado');
+    db.exec('DROP INDEX IF EXISTS idx_fallas_fecha_id');
     db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
     db.exec(`INSERT INTO fallas (${columnas}) SELECT ${columnas} FROM fallas_migracion_categoria`);
     db.exec('DROP TABLE fallas_migracion_categoria');
@@ -138,3 +179,22 @@ db.exec(`
     WHEN 'Calidad de producto' THEN 'Otra'
   END WHERE categoria IN ('Electrónica / Control', 'Software / HMI', 'Calidad de producto');
 `);
+
+// Las fechas se guardan como 'AAAA-MM-DD HH:MM:SS' para poder ordenar y filtrar por la
+// columna directamente (con índice) en lugar de pasar cada fila por datetime().
+db.exec(`
+  UPDATE fallas SET fecha_deteccion = datetime(fecha_deteccion)
+    WHERE datetime(fecha_deteccion) IS NOT NULL AND fecha_deteccion <> datetime(fecha_deteccion);
+  UPDATE fallas SET fecha_resolucion = datetime(fecha_resolucion)
+    WHERE datetime(fecha_resolucion) IS NOT NULL AND fecha_resolucion <> datetime(fecha_resolucion);
+  UPDATE soluciones SET fecha = datetime(fecha)
+    WHERE datetime(fecha) IS NOT NULL AND fecha <> datetime(fecha);
+  DROP INDEX IF EXISTS idx_fallas_fecha;
+  DROP INDEX IF EXISTS idx_fallas_maquina;
+  DROP INDEX IF EXISTS idx_soluciones_falla;
+  CREATE INDEX IF NOT EXISTS idx_fallas_fecha_id ON fallas(fecha_deteccion, id);
+  CREATE INDEX IF NOT EXISTS idx_fallas_maquina_estado ON fallas(maquina_id, estado);
+  CREATE INDEX IF NOT EXISTS idx_soluciones_falla_orden ON soluciones(falla_id, efectiva, fecha, id);
+  CREATE INDEX IF NOT EXISTS idx_adjuntos_maquina_falla ON adjuntos(maquina_id, falla_id);
+`);
+db.exec('PRAGMA optimize');

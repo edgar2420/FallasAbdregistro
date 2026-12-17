@@ -67,7 +67,7 @@ export interface Solucion {
   falla_titulo?: string;
   categoria?: string;
   maquina_id?: number;
-  maquina_codigo?: string;
+  maquina_codigo?: string | null;
   maquina_nombre?: string;
   maquina_tipo?: string | null;
 }
@@ -93,7 +93,7 @@ export interface Falla {
   soluciones?: number;
   ultima_solucion?: string | null;
   adjuntos?: number;
-  maquina_codigo?: string;
+  maquina_codigo?: string | null;
   maquina_nombre?: string;
   maquina_area?: string | null;
   maquina_tipo?: string | null;
@@ -103,7 +103,8 @@ export interface Falla {
 
 export interface Maquina {
   id: number;
-  codigo: string;
+  /** null: la máquina no tiene código asignado. */
+  codigo: string | null;
   nombre: string;
   tipo_id: number | null;
   tipo?: string | null;

@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS tipos_maquina (
 
 CREATE TABLE IF NOT EXISTS maquinas (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  codigo       TEXT NOT NULL UNIQUE,
+  codigo       TEXT UNIQUE,            -- NULL: máquina sin código asignado
   nombre       TEXT NOT NULL,
   tipo_id      INTEGER REFERENCES tipos_maquina(id) ON DELETE SET NULL,
   marca        TEXT,
@@ -88,9 +88,9 @@ CREATE TABLE IF NOT EXISTS fallas (
   actualizado_en  TEXT
 );
 
-CREATE INDEX IF NOT EXISTS idx_fallas_maquina  ON fallas(maquina_id);
+CREATE INDEX IF NOT EXISTS idx_fallas_maquina_estado ON fallas(maquina_id, estado);
 CREATE INDEX IF NOT EXISTS idx_fallas_estado   ON fallas(estado);
-CREATE INDEX IF NOT EXISTS idx_fallas_fecha    ON fallas(fecha_deteccion);
+CREATE INDEX IF NOT EXISTS idx_fallas_fecha_id ON fallas(fecha_deteccion, id);
 
 CREATE TABLE IF NOT EXISTS soluciones (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS soluciones (
   creado_en      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_soluciones_falla ON soluciones(falla_id);
+CREATE INDEX IF NOT EXISTS idx_soluciones_falla_orden ON soluciones(falla_id, efectiva, fecha, id);
 
 CREATE TABLE IF NOT EXISTS adjuntos (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,

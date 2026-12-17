@@ -1,4 +1,4 @@
-import { Component, HostListener, OnChanges, OnDestroy, SimpleChanges, inject, input, output } from '@angular/core';
+import { Component, HostListener, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../api';
 import { LIMITES } from '../limites';
@@ -57,15 +57,15 @@ async function prepararArchivo(archivo: File): Promise<string> {
     <div class="galeria-barra">
       @if (conPestanas()) {
         <div class="filtro-texto" role="tablist" aria-label="Categorías">
-          @for (c of pestanasVisibles; track c) {
-            <button type="button" role="tab" [class.activa]="pestana === c" [attr.aria-selected]="pestana === c"
-                    (click)="pestana = c">
-              {{ etiqueta(c) }}@if (cuenta(c)) {<span>{{ cuenta(c) }}</span>}
+          @for (c of pestanasVisibles(); track c) {
+            <button type="button" role="tab" [class.activa]="pestana() === c" [attr.aria-selected]="pestana() === c"
+                    (click)="pestana.set(c)">
+              {{ etiqueta(c) }}@if (conteos()[c]) {<span>{{ conteos()[c] }}</span>}
             </button>
           }
         </div>
       }
-      <span class="galeria-cupo" [class.lleno]="lleno" [title]="'Máximo ' + maximo() + ' archivos'">
+      <span class="galeria-cupo" [class.lleno]="lleno()" [title]="'Máximo ' + maximo() + ' archivos'">
         {{ adjuntos().length }} / {{ maximo() }}
       </span>
     </div>
@@ -75,29 +75,27 @@ async function prepararArchivo(archivo: File): Promise<string> {
     }
 
     <div class="miniaturas">
-      @for (a of visibles; track a.id) {
+      @for (a of visibles(); track a.id) {
         <div class="mini" [class.mini-destino]="destinoArrastre === a.id"
              (dragover)="sobreFoto($event, a)" (dragleave)="destinoArrastre = null" (drop)="soltar($event, a)">
           <button type="button" class="mini-btn" [title]="titulo(a)" [attr.aria-label]="'Ver ' + titulo(a)" (click)="abrir(a)">
             @if (a.mime === 'application/pdf') {
               <span class="mini-pdf">PDF</span>
-            } @else if (urls.get(a.id); as url) {
-              <img [src]="url" [alt]="titulo(a)" loading="lazy" draggable="false">
             } @else {
-              <span class="mini-pdf">…</span>
+              <img [src]="api.urlMiniatura(a.id)" [alt]="titulo(a)" loading="lazy" decoding="async" draggable="false">
             }
           </button>
-          @if (puedeGestionar && pestana === 'Todas' && a.mime.startsWith('image/')) {
+          @if (puedeGestionar() && pestana() === 'Todas' && a.mime.startsWith('image/')) {
             <div class="row-actions mini-orden">
               <span class="mini-arrastre" draggable="true" title="Arrastrar para mover"
                     (dragstart)="iniciarArrastre($event, a)" (dragend)="limpiarArrastre()">⠿</span>
-              <button type="button" aria-label="Mover foto arriba" title="Mover arriba"
-                      [disabled]="moviendo || !puedeMover(a, -1)" (click)="mover(a, 'arriba')">↑</button>
-              <button type="button" aria-label="Mover foto abajo" title="Mover abajo"
-                      [disabled]="moviendo || !puedeMover(a, 1)" (click)="mover(a, 'abajo')">↓</button>
+              <button type="button" aria-label="Mover foto antes" title="Mover antes"
+                      [disabled]="moviendo || !puedeMover(a.id, -1)" (click)="mover(a, 'arriba')">←</button>
+              <button type="button" aria-label="Mover foto después" title="Mover después"
+                      [disabled]="moviendo || !puedeMover(a.id, 1)" (click)="mover(a, 'abajo')">→</button>
             </div>
           }
-          @if (puedeGestionar) {
+          @if (puedeGestionar()) {
             <button type="button" class="mini-quitar" title="Quitar" [attr.aria-label]="'Quitar ' + titulo(a)"
                     (click)="borrar(a)">
               <svg class="icon" aria-hidden="true"><use href="#i-close"></use></svg>
@@ -105,29 +103,29 @@ async function prepararArchivo(archivo: File): Promise<string> {
           }
         </div>
       }
-      @if (puedeSubir) {
-        <label class="mini mini-agregar" [class.deshabilitado]="subiendo || lleno"
-               [title]="lleno ? 'Se alcanzó el máximo de ' + maximo() + ' archivos' : 'Agregar a ' + etiqueta(destino)">
+      @if (puedeSubir()) {
+        <label class="mini mini-agregar" [class.deshabilitado]="subiendo || lleno()" [class.lleno]="lleno() && !subiendo"
+               [title]="lleno() ? 'Se alcanzó el máximo de ' + maximo() + ' archivos' : 'Agregar a ' + etiqueta(destino())">
           @if (subiendo) {
             <span>Subiendo…</span>
           } @else {
             <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
-            <span>{{ lleno ? 'Lleno' : etiqueta(destino) }}</span>
+            <span>{{ lleno() ? 'Lleno' : etiqueta(destino()) }}</span>
           }
-          <input type="file" hidden multiple [disabled]="subiendo || lleno"
-                 [accept]="formatos" (change)="subir($event)">
+          <input type="file" hidden multiple [disabled]="subiendo || lleno()"
+                 [accept]="formatos()" (change)="subir($event)">
         </label>
-      } @else if (!visibles.length) {
-        <p class="sin-fotos">Sin fotos ni documentos{{ pestana === 'Todas' ? '' : ' en ' + etiqueta(pestana) }}.</p>
+      } @else if (!visibles().length) {
+        <p class="sin-fotos">Sin fotos ni documentos{{ pestana() === 'Todas' ? '' : ' en ' + etiqueta(pestana()) }}.</p>
       }
     </div>
 
     @if (abierta; as a) {
       <div class="lightbox" role="dialog" aria-modal="true" [attr.aria-label]="titulo(a)" (click)="abierta = null">
         <div class="lightbox-body" (click)="$event.stopPropagation()">
-          <img [src]="urls.get(a.id)" [alt]="titulo(a)">
+          <img [src]="api.urlArchivo(a.id)" [alt]="titulo(a)" decoding="async">
           <div class="lightbox-info">
-            @if (puedeGestionar) {
+            @if (puedeGestionar()) {
               <input class="lightbox-desc" aria-label="Descripción" placeholder="Agregar descripción…"
                      [maxlength]="L.descripcion" [ngModel]="a.descripcion" (change)="describir(a, $any($event.target).value)">
             } @else {
@@ -138,12 +136,7 @@ async function prepararArchivo(archivo: File): Promise<string> {
               {{ fecha(a.creado_en) }} · {{ peso(a.bytes) }}
             </small>
             <div class="row-actions">
-              @if (puedeGestionar) {
-                <select aria-label="Categoría" [ngModel]="a.categoria" (ngModelChange)="recategorizar(a, $event)">
-                  @for (c of categorias; track c) {
-                    <option [value]="c">{{ etiqueta(c) }}</option>
-                  }
-                </select>
+              @if (puedeGestionar()) {
                 <button type="button" class="danger" (click)="borrar(a)">Quitar</button>
               }
               <button type="button" (click)="abierta = null">Cerrar</button>
@@ -154,7 +147,7 @@ async function prepararArchivo(archivo: File): Promise<string> {
     }
   `,
 })
-export class Galeria implements OnChanges, OnDestroy {
+export class Galeria {
   protected readonly api = inject(Api);
 
   readonly adjuntos = input<Adjunto[]>([]);
@@ -169,9 +162,7 @@ export class Galeria implements OnChanges, OnDestroy {
   readonly cambio = output<void>();
 
   readonly L = LIMITES.adjunto;
-  readonly categorias = CATEGORIAS;
-  readonly urls = new Map<number, string>();
-  pestana = 'Todas';
+  readonly pestana = signal('Todas');
   abierta: Adjunto | null = null;
   subiendo = false;
   moviendo = false;
@@ -182,33 +173,44 @@ export class Galeria implements OnChanges, OnDestroy {
   readonly fecha = fechaCorta;
   readonly peso = tamano;
 
-  get puedeGestionar() {
-    return !this.soloLectura() && this.api.esAdmin();
-  }
-
-  get puedeSubir() {
-    return this.puedeGestionar && (!this.soloDocumentos() || this.pestana !== 'Todas');
-  }
-
-  get pestanasVisibles() {
-    return ['Todas', ...CATEGORIAS.filter((c) => this.puedeGestionar || this.cuenta(c))];
-  }
-
-  get visibles() {
+  // Derivados memoizados: se recalculan sólo cuando cambian los adjuntos o la pestaña,
+  // no en cada ciclo de detección de cambios.
+  readonly puedeGestionar = computed(() => !this.soloLectura() && this.api.esAdmin());
+  readonly puedeSubir = computed(
+    () => this.puedeGestionar() && (!this.soloDocumentos() || this.pestana() !== 'Todas'),
+  );
+  readonly conteos = computed(() => {
+    const n: Record<string, number> = { Todas: this.adjuntos().length };
+    for (const a of this.adjuntos()) n[a.categoria] = (n[a.categoria] ?? 0) + 1;
+    return n;
+  });
+  readonly pestanasVisibles = computed(() => [
+    'Todas',
+    ...CATEGORIAS.filter((c) => this.puedeGestionar() || this.conteos()[c]),
+  ]);
+  readonly visibles = computed(() => {
     const todos = this.adjuntos();
-    return this.pestana === 'Todas' ? todos : todos.filter((a) => a.categoria === this.pestana);
-  }
-
-  get formatos() {
+    const p = this.pestana();
+    return p === 'Todas' ? todos : todos.filter((a) => a.categoria === p);
+  });
+  /** Posición de cada foto entre las fotos (para habilitar mover arriba/abajo). */
+  private readonly posicionFoto = computed(() => {
+    const fotos = this.adjuntos().filter((a) => a.mime.startsWith('image/'));
+    return { total: fotos.length, indice: new Map(fotos.map((a, i) => [a.id, i])) };
+  });
+  readonly formatos = computed(() => {
     const fotos = 'image/jpeg,image/png,image/webp';
     const documentos = '.pdf,application/pdf';
     if (this.soloFotos()) return fotos;
     return this.soloDocumentos() ? documentos : fotos + ',' + documentos;
-  }
+  });
+  readonly destino = computed(() => (this.pestana() === 'Todas' ? this.categoriaInicial() : this.pestana()));
+  readonly lleno = computed(() => this.adjuntos().length >= this.maximo());
 
-  puedeMover(a: Adjunto, paso: number) {
-    const fotos = this.adjuntos().filter((foto) => foto.mime.startsWith('image/'));
-    return !!fotos[fotos.findIndex((foto) => foto.id === a.id) + paso];
+  puedeMover(id: number, paso: number) {
+    const { total, indice } = this.posicionFoto();
+    const destino = (indice.get(id) ?? -2) + paso;
+    return destino >= 0 && destino < total;
   }
 
   iniciarArrastre(evento: DragEvent, foto: Adjunto) {
@@ -258,14 +260,6 @@ export class Galeria implements OnChanges, OnDestroy {
     }
   }
 
-  get destino() {
-    return this.pestana === 'Todas' ? this.categoriaInicial() : this.pestana;
-  }
-
-  get lleno() {
-    return this.adjuntos().length >= this.maximo();
-  }
-
   etiqueta(c: string) {
     return ETIQUETAS[c] ?? c;
   }
@@ -274,38 +268,9 @@ export class Galeria implements OnChanges, OnDestroy {
     return a.descripcion || a.nombre_original || `${this.etiqueta(a.categoria)} · ${fechaCorta(a.creado_en)}`;
   }
 
-  cuenta(c: string) {
-    return c === 'Todas' ? this.adjuntos().length : this.adjuntos().filter((a) => a.categoria === c).length;
-  }
-
-  ngOnChanges(cambios: SimpleChanges) {
-    if (cambios['adjuntos']) void this.cargarMiniaturas();
-  }
-
-  ngOnDestroy() {
-    this.urls.forEach((url) => URL.revokeObjectURL(url));
-  }
-
   @HostListener('document:keydown.escape')
   cerrar() {
     this.abierta = null;
-  }
-
-  private async cargarMiniaturas() {
-    const vigentes = new Set(this.adjuntos().map((a) => a.id));
-    for (const [id, url] of this.urls) {
-      if (!vigentes.has(id)) {
-        URL.revokeObjectURL(url);
-        this.urls.delete(id);
-      }
-    }
-    for (const a of this.adjuntos()) {
-      if (!a.mime.startsWith('image/') || this.urls.has(a.id)) continue;
-      try {
-        this.urls.set(a.id, URL.createObjectURL(await this.api.blob(`/adjuntos/${a.id}/archivo`)));
-      } catch {
-      }
-    }
   }
 
   async abrir(a: Adjunto) {
@@ -337,7 +302,7 @@ export class Galeria implements OnChanges, OnDestroy {
     }
     this.subiendo = true;
     this.error = '';
-    const categoria = this.destino;
+    const categoria = this.destino();
     try {
       for (const archivo of archivos) {
         await this.api.post('/adjuntos', {
@@ -362,16 +327,6 @@ export class Galeria implements OnChanges, OnDestroy {
       a.descripcion = descripcion.trim() || null;
     } catch (e: unknown) {
       this.error = Api.mensaje(e, 'No se pudo guardar la descripción');
-    }
-  }
-
-  async recategorizar(a: Adjunto, categoria: string) {
-    try {
-      await this.api.patch(`/adjuntos/${a.id}`, { categoria });
-      a.categoria = categoria;
-      this.cambio.emit();
-    } catch (e: unknown) {
-      this.error = Api.mensaje(e, 'No se pudo cambiar la categoría');
     }
   }
 

@@ -1932,30 +1932,36 @@ a.primary {
   }
 }
 
+/* Datos arriba a todo el ancho y, debajo, las fotos del equipo lado a lado (máximo 4). */
 .ficha-equipo-layout {
   display: flex;
-  gap: 28px;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 22px;
   margin-top: 14px;
 }
 
 .ficha-equipo-fotos {
-  flex: none;
-  width: 340px;
+  width: 100%;
+}
+
+.ficha-equipo-fotos h4 {
+  margin: 0 0 10px;
 }
 
 .ficha-equipo-fotos .miniaturas {
-  flex-wrap: nowrap;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
 }
 
 .ficha-equipo-fotos .mini {
-  width: 100%;
-  height: 260px;
+  width: auto;
+  height: 240px;
 }
 
-.ficha-equipo-fotos .mini-agregar {
-  height: 120px;
+/* Con el cupo lleno no hace falta la casilla "Agregar" (el contador ya dice 4 / 4). */
+.ficha-equipo-fotos .mini-agregar.lleno {
+  display: none;
 }
 
 .ficha-equipo-datos {
@@ -1985,12 +1991,12 @@ a.primary {
     flex-direction: column;
   }
 
-  .ficha-equipo-fotos {
-    width: 100%;
+  .ficha-equipo-fotos .miniaturas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ficha-equipo-fotos .mini {
-    height: 220px;
+    height: 180px;
   }
 
   .ficha-equipo-datos {

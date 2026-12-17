@@ -2,7 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Api } from '../api';
-import { Catalogos, Falla, Maquina, Tipo } from '../modelos';
+import { Catalogos, Falla, Maquina } from '../modelos';
 import { FallaDetalle } from '../componentes/falla-detalle';
 import { FallaForm } from '../componentes/falla-form';
 import { Modal } from '../componentes/modal';
@@ -13,7 +13,6 @@ import { PERIODOS, conPausa, consulta, rangoPeriodo, slugCategoria } from '../ut
 const FILTROS_VACIOS = {
   q: '',
   maquina_id: '',
-  tipo_id: '',
   categoria: '',
   estado: '',
   periodo: '',
@@ -77,12 +76,6 @@ const SEGMENTOS = [
           <option value="">Todas las máquinas</option>
           @for (m of maquinas; track m.id) {
             <option [value]="m.id">{{ m.nombre }}</option>
-          }
-        </select>
-        <select aria-label="Tipo de máquina" [(ngModel)]="f.tipo_id" (ngModelChange)="buscar()">
-          <option value="">Todos los tipos</option>
-          @for (t of tipos; track t.id) {
-            <option [value]="t.id">{{ t.nombre }}</option>
           }
         </select>
         <select aria-label="Categoría" [(ngModel)]="f.categoria" (ngModelChange)="buscar()">
@@ -182,11 +175,10 @@ export class FallasPage implements OnInit {
   f = { ...FILTROS_VACIOS };
   items: Falla[] = [];
   total = 0;
-  conteo: Record<string, number> = {};
+  conteo: Partial<Record<string, number>> = {};
   pagina = 1;
   porPagina = POR_PAGINA[1];
   maquinas: Maquina[] = [];
-  tipos: Tipo[] = [];
   cat?: Catalogos;
   abiertaId: number | null = null;
   error = '';
@@ -217,9 +209,8 @@ export class FallasPage implements OnInit {
     this.abiertaId = Number(qp.get('falla')) || null;
     void this.cargar();
     try {
-      [this.maquinas, this.tipos, this.cat] = await Promise.all([
-        this.api.get<Maquina[]>('/maquinas'),
-        this.api.get<Tipo[]>('/tipos'),
+      [this.maquinas, this.cat] = await Promise.all([
+        this.api.get<Maquina[]>('/maquinas?resumen=1'),
         this.api.catalogos(),
       ]);
     } catch (e: unknown) {

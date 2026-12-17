@@ -46,7 +46,11 @@
       <span class="eyebrow">Primer ingreso</span>
       <h1>Cambia tu contraseña</h1>
       <p>Hola {{ api.usuario()?.nombre }}. Elige una contraseña personal para continuar.</p>
-      <app-cambiar-password [obligatorio]="true" />
+      @defer (on immediate) {
+        <app-cambiar-password [obligatorio]="true" />
+      } @placeholder {
+        <p class="muted">Cargando…</p>
+      }
       <button class="quiet" type="button" (click)="salir()">Salir</button>
     </section>
   </main>

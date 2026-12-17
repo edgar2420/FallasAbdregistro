@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { db, row, rows, ahora, transaccion } from '../db.js';
+import { sql, row, rows, ahora, transaccion } from '../db.js';
 import { HttpError, requerido, wrap } from '../errors.js';
 import {
   admin, auth, authPermitirCambio, cerrarSesiones, crearHash, HASH_SEÑUELO, iniciarSesion, politica,
@@ -14,7 +14,7 @@ const perfil = (u) => ({
   debe_cambiar: u.debe_cambiar, ultimo_acceso: u.ultimo_acceso,
 });
 const CAMPOS_USUARIO = 'id, nombre, email, rol, activo, debe_cambiar, ultimo_acceso, creado_en';
-const obtenerUsuario = db.prepare(`SELECT ${CAMPOS_USUARIO} FROM usuarios WHERE id = ?`);
+const obtenerUsuario = sql(`SELECT ${CAMPOS_USUARIO} FROM usuarios WHERE id = ?`);
 
 const VENTANA_MS = 15 * 60 * 1000;
 const MAX_POR_USUARIO = 5;
@@ -51,7 +51,7 @@ authRouter.post('/login', wrap((req, res) => {
   if ((contador(claveUsuario)?.n ?? 0) >= MAX_POR_USUARIO || (contador(claveIp)?.n ?? 0) >= MAX_POR_IP) {
     throw new HttpError(429, 'Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentar.');
   }
-  const u = row(db.prepare('SELECT * FROM usuarios WHERE email = ?'), email);
+  const u = row(sql('SELECT * FROM usuarios WHERE email = ?'), email);
   const ok = valido(password, u?.password_hash ?? HASH_SEÑUELO);
   if (!u || !ok || !u.activo) {
     sumarFallo(claveUsuario);
@@ -68,7 +68,7 @@ authRouter.post('/login', wrap((req, res) => {
 authRouter.get('/me', authPermitirCambio, (req, res) => res.json({ usuario: perfil(req.usuario) }));
 
 authRouter.post('/logout', authPermitirCambio, wrap((req, res) => {
-  db.prepare('DELETE FROM sesiones WHERE token = ?').run(req.usuario.token);
+  sql('DELETE FROM sesiones WHERE token = ?').run(req.usuario.token);
   registrar(req.usuario.id, 'cierre_sesion', '/api/auth/logout');
   res.json({ ok: true });
 }));
@@ -76,11 +76,11 @@ authRouter.post('/logout', authPermitirCambio, wrap((req, res) => {
 authRouter.post('/cambiar-password', authPermitirCambio, wrap((req, res) => {
   const actual = requerido(req.body.actual, 'contraseña actual');
   const nueva = politica(req.body.nueva);
-  const u = row(db.prepare('SELECT password_hash FROM usuarios WHERE id = ?'), req.usuario.id);
+  const u = row(sql('SELECT password_hash FROM usuarios WHERE id = ?'), req.usuario.id);
   if (!valido(actual, u.password_hash)) throw new HttpError(400, 'La contraseña actual no es correcta');
   if (actual === nueva) throw new HttpError(400, 'La nueva contraseña debe ser distinta de la actual');
   transaccion(() => {
-    db.prepare('UPDATE usuarios SET password_hash = ?, debe_cambiar = 0 WHERE id = ?').run(crearHash(nueva), req.usuario.id);
+    sql('UPDATE usuarios SET password_hash = ?, debe_cambiar = 0 WHERE id = ?').run(crearHash(nueva), req.usuario.id);
     cerrarSesiones(req.usuario.id, req.usuario.token);
     registrar(req.usuario.id, 'cambio_password', '/api/auth/cambiar-password');
   });
@@ -88,11 +88,11 @@ authRouter.post('/cambiar-password', authPermitirCambio, wrap((req, res) => {
 }));
 
 authRouter.get('/usuarios', auth, admin, wrap((_req, res) =>
-  res.json(rows(db.prepare(`SELECT ${CAMPOS_USUARIO} FROM usuarios ORDER BY nombre`)))));
+  res.json(rows(sql(`SELECT ${CAMPOS_USUARIO} FROM usuarios ORDER BY nombre`)))));
 
 authRouter.get('/actividad', auth, admin, wrap((req, res) => {
   const usuarioId = Number(req.query.usuario_id) || null;
-  res.json(rows(db.prepare(`
+  res.json(rows(sql(`
     SELECT a.*, u.nombre, u.email FROM actividad_usuarios a
     LEFT JOIN usuarios u ON u.id = a.usuario_id
     ${usuarioId ? 'WHERE a.usuario_id = ?' : ''}
@@ -103,9 +103,9 @@ authRouter.post('/usuarios', auth, admin, wrap((req, res) => {
   const nombre = limitar({ nombre: requerido(req.body.nombre, 'nombre') }, LIMITES.usuario).nombre;
   const email = normalizarUsuario(req.body.email);
   const password = politica(req.body.password);
-  if (row(db.prepare('SELECT id FROM usuarios WHERE email = ?'), email)) throw new HttpError(409, 'Ese usuario ya está registrado');
+  if (row(sql('SELECT id FROM usuarios WHERE email = ?'), email)) throw new HttpError(409, 'Ese usuario ya está registrado');
   const rol = ['admin', 'tecnico'].includes(req.body.rol) ? req.body.rol : 'operador';
-  const r = db.prepare('INSERT INTO usuarios (nombre, email, password_hash, rol, debe_cambiar) VALUES (?, ?, ?, ?, 1)')
+  const r = sql('INSERT INTO usuarios (nombre, email, password_hash, rol, debe_cambiar) VALUES (?, ?, ?, ?, 1)')
     .run(nombre, email, crearHash(password), rol);
   registrar(req.usuario.id, 'crear_usuario', '/api/auth/usuarios', email);
   res.status(201).json(row(obtenerUsuario, r.lastInsertRowid));
@@ -113,7 +113,7 @@ authRouter.post('/usuarios', auth, admin, wrap((req, res) => {
 
 authRouter.patch('/usuarios/:id', auth, admin, wrap((req, res) => {
   const id = Number(req.params.id);
-  const u = row(db.prepare('SELECT * FROM usuarios WHERE id = ?'), id);
+  const u = row(sql('SELECT * FROM usuarios WHERE id = ?'), id);
   if (!u) throw new HttpError(404, 'Usuario no encontrado');
 
   const nombre = req.body.nombre === undefined ? u.nombre : requerido(req.body.nombre, 'nombre');
@@ -127,14 +127,14 @@ authRouter.patch('/usuarios/:id', auth, admin, wrap((req, res) => {
     throw new HttpError(400, 'No puedes quitarte el rol de administrador ni desactivar tu propia cuenta');
   }
   if (pierdeAdmin) {
-    const { n } = row(db.prepare("SELECT COUNT(*) AS n FROM usuarios WHERE rol = 'admin' AND activo = 1"));
+    const { n } = row(sql("SELECT COUNT(*) AS n FROM usuarios WHERE rol = 'admin' AND activo = 1"));
     if (n <= 1) throw new HttpError(400, 'Debe quedar al menos un administrador activo');
   }
 
   transaccion(() => {
-    db.prepare('UPDATE usuarios SET nombre = ?, rol = ?, activo = ? WHERE id = ?').run(nombre, rol, activo, id);
+    sql('UPDATE usuarios SET nombre = ?, rol = ?, activo = ? WHERE id = ?').run(nombre, rol, activo, id);
     if (password) {
-      db.prepare('UPDATE usuarios SET password_hash = ?, debe_cambiar = 1 WHERE id = ?').run(crearHash(password), id);
+      sql('UPDATE usuarios SET password_hash = ?, debe_cambiar = 1 WHERE id = ?').run(crearHash(password), id);
     }
     if (password || !activo) cerrarSesiones(id);
     registrar(req.usuario.id, password ? 'restablecer_password' : 'actualizar_usuario', `/api/auth/usuarios/${id}`, u.email);

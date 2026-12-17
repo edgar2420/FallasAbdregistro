@@ -167,11 +167,30 @@ docker compose start app
 
 ## Actualizar a una versión nueva
 
+En el servidor, desde la carpeta del proyecto:
+
 ```bash
-cd FallasAbdregistro
-docker compose exec app node src/respaldo.js   # respaldo antes de actualizar
-git pull
-docker compose up -d --build
+./actualizar.sh           # publica el código tal como está en la carpeta
+./actualizar.sh --pull    # o: primero baja lo último de GitHub
+```
+
+El script hace todo en orden:
+
+1. **Respaldo** de la base y las fotos (dentro del volumen y una copia en `./respaldos/`).
+2. **Construye** la versión nueva mientras la actual sigue atendiendo.
+3. **Reemplaza** el contenedor (unos segundos sin servicio).
+4. **Comprueba** que responde en `127.0.0.1:4010` y por Tailscale (`https://fallas.tail70e948.ts.net`).
+5. Si la versión nueva no arranca, **vuelve sola** a la anterior (queda guardada como imagen `:anterior`).
+
+Tailscale Funnel apunta a `127.0.0.1:4010` (el contenedor `app`), así que no hay que tocar nada en
+Tailscale: en cuanto termina el script, la actualización ya está en línea. Los usuarios sólo tienen
+que recargar la página (F5).
+
+Volver a la versión anterior a mano:
+
+```bash
+docker tag fallasabdregistro-app:anterior fallasabdregistro-app:latest
+docker compose up -d --no-deps --no-build app
 ```
 
 Las bases de versiones anteriores se migran solas al iniciar (se agregan las columnas nuevas sin perder datos).

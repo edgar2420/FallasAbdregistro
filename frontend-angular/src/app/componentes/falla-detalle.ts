@@ -1,11 +1,8 @@
 import { Component, OnChanges, inject, input, output } from '@angular/core';
 import { Api } from '../api';
-import { Falla, Solucion } from '../modelos';
+import { Falla } from '../modelos';
 import { fechaCorta, fechaLarga, haceCuanto } from '../util';
-import { FallaForm } from './falla-form';
-import { Modal } from './modal';
 import { Galeria } from './galeria';
-import { SolucionForm } from './solucion-form';
 import { LIMITES } from '../limites';
 
 function categoriaFoto(categoria: string) {
@@ -17,7 +14,7 @@ function categoriaFoto(categoria: string) {
 
 @Component({
   selector: 'app-falla-detalle',
-  imports: [FallaForm, SolucionForm, Galeria, Modal],
+  imports: [Galeria],
   template: `
     @if (error) {
       <p class="form-error" role="alert">{{ error }}</p>
@@ -25,26 +22,6 @@ function categoriaFoto(categoria: string) {
     @if (!f) {
       <p class="muted">Cargando detalle…</p>
     } @else {
-      @if (editando) {
-        <app-modal [titulo]="'Editar falla ' + f.codigo" [subtitulo]="f.maquina_nombre"
-                   (cerrar)="editando = false">
-          <app-falla-form [falla]="f" (guardado)="editando = false; recargar()" (cancelar)="editando = false" />
-        </app-modal>
-      }
-      @if (nuevaSolucion) {
-        <app-modal titulo="Registrar solución" [subtitulo]="f.codigo + ' · ' + f.titulo" tamano="mediano"
-                   (cerrar)="nuevaSolucion = false">
-          <app-solucion-form [fallaId]="f.id" (guardado)="nuevaSolucion = false; recargar()"
-                             (cancelar)="nuevaSolucion = false" />
-        </app-modal>
-      }
-      @if (solucionEditada; as s) {
-        <app-modal titulo="Editar solución" [subtitulo]="f.codigo + ' · ' + f.titulo" tamano="mediano"
-                   (cerrar)="solucionEditada = null">
-          <app-solucion-form [fallaId]="f.id" [solucion]="s" (guardado)="solucionEditada = null; recargar()"
-                             (cancelar)="solucionEditada = null" />
-        </app-modal>
-      }
       <div class="detalle">
         @switch (estado(f)) {
           @case ('resuelta') {
@@ -63,9 +40,6 @@ function categoriaFoto(categoria: string) {
             <p class="estado-banda" data-estado="pendiente">
               <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
               Todavía no tiene solución registrada
-              @if (puedeGestionar) {
-                <button type="button" class="primary" (click)="nuevaSolucion = true">Registrar solución</button>
-              }
             </p>
           }
         }
@@ -97,14 +71,7 @@ function categoriaFoto(categoria: string) {
           </div>
         </dl>
 
-        @if (puedeGestionar) {
-          <div class="row-actions">
-            <button type="button" (click)="editando = true">Editar falla</button>
-            <button type="button" (click)="nuevaSolucion = true">Registrar solución</button>
-            <button type="button" class="danger" (click)="borrar()">Borrar falla</button>
-          </div>
-        }
-
+        <!-- Sólo consulta: editar y borrar están en los iconos de la tabla de fallas. -->
         <h4 class="titulo-solucion">
           <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
           Soluciones aplicadas ({{ f.soluciones_lista?.length ?? 0 }})
@@ -113,19 +80,13 @@ function categoriaFoto(categoria: string) {
             <article class="solucion" [class.no-efectiva]="!s.efectiva">
               <div class="solucion-head">
                 <span class="tag" [class.green]="s.efectiva">{{ s.efectiva ? 'Efectiva' : 'No efectiva' }}</span>
-                <small>{{ fecha(s.fecha) }} · {{ s.tecnico || 'Técnico no indicado' }}
+                <small>{{ fecha(s.fecha) }}
                   @if (s.costo) { · Costo {{ s.costo }} }
                 </small>
               </div>
               <p class="texto">{{ s.descripcion }}</p>
               @if (s.repuestos) { <p><b>Repuestos:</b> {{ s.repuestos }}</p> }
               @if (s.herramientas) { <p><b>Herramientas:</b> {{ s.herramientas }}</p> }
-              @if (puedeGestionar) {
-                <div class="row-actions">
-                  <button type="button" (click)="solucionEditada = s">Editar</button>
-                  <button type="button" class="danger" (click)="borrarSolucion(s)">Borrar</button>
-                </div>
-              }
             </article>
         } @empty {
           <p class="muted">Todavía no se registró ninguna solución.</p>
@@ -156,9 +117,6 @@ export class FallaDetalle implements OnChanges {
 
   f: Falla | null = null;
   error = '';
-  editando = false;
-  nuevaSolucion = false;
-  solucionEditada: Solucion | null = null;
 
   readonly fecha = fechaCorta;
   readonly larga = fechaLarga;
@@ -187,26 +145,5 @@ export class FallaDetalle implements OnChanges {
   async recargar() {
     await this.cargar();
     this.cambio.emit();
-  }
-
-  async borrar() {
-    if (!this.f || !confirm(`¿Eliminar la falla ${this.f.codigo}, sus soluciones y fotos?`)) return;
-    try {
-      await this.api.delete(`/fallas/${this.f.id}`);
-      this.f = null;
-      this.cambio.emit();
-    } catch (e: unknown) {
-      this.error = Api.mensaje(e, 'No se pudo eliminar la falla');
-    }
-  }
-
-  async borrarSolucion(s: Solucion) {
-    if (!confirm('¿Eliminar esta solución?')) return;
-    try {
-      await this.api.delete(`/soluciones/${s.id}`);
-      await this.recargar();
-    } catch (e: unknown) {
-      this.error = Api.mensaje(e, 'No se pudo eliminar la solución');
-    }
   }
 }
