@@ -1,0 +1,25 @@
+# HTTPS en la red local por IP (certificado propio de Caddy).
+# Los navegadores no envían SNI cuando se entra por IP: default_sni le dice a Caddy qué certificado usar.
+{
+	default_sni 192.168.0.56
+}
+
+192.168.0.56, localhost {
+	tls internal
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	request_body {
+		max_size 13MB
+	}
+
+	reverse_proxy app:4010 {
+		health_uri /api/salud
+		health_interval 30s
+	}
+}

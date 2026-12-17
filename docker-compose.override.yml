@@ -1,0 +1,11 @@
+# Ajustes locales de este equipo:
+# - Los puertos 80 y 443 ya los usa otro sistema (tickets_web), así que Caddy se publica en https://IP:8443
+# - La app se publica sólo en 127.0.0.1:4010 para que Tailscale Funnel la saque a internet
+#   (no es accesible desde la red, sólo desde esta misma máquina)
+services:
+  caddy:
+    ports: !override
+      - "8443:443"
+  app:
+    ports:
+      - "127.0.0.1:4010:4010"
