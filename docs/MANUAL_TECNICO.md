@@ -33,10 +33,10 @@ ampliarlo.
                 │ 127.0.0.1:4010                         │ app:4010
                 ▼                                        ▼
  ┌──────────────────────────────────────────────────────────────────────┐
- │ Contenedor "app" — Node.js 24 + Express                                 │
- │  • /api/*   API REST (JSON)                                             │
- │  • /*       Frontend Angular compilado (SPA)                            │
- │  • gzip, CSP, límite de peticiones, auditoría, respaldos programados   │
+ │ Contenedor "app" — Node.js 24 + Express                              │
+ │  • /api/*   API REST (JSON)                                          │
+ │  • /*       Frontend Angular compilado (SPA)                         │
+ │  • gzip, CSP, límite de peticiones, auditoría, respaldos programados │
  └───────────────┬───────────────────────────────────────┬──────────────┘
                  ▼                                       ▼
         /data/fallas.db (SQLite, WAL)        /data/adjuntos/ (fotos y PDF)
@@ -288,6 +288,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
   - Cuenta con `debe_cambiar`: pasa a CU-02 antes de continuar.
 - **Postcondición:** sesión registrada.
 
+![CU-01: primer ingreso con cambio obligatorio de contraseña](img/21-primer-ingreso.jpg)
+
 ### CU-02 Cambiar contraseña
 - **Actor:** cualquier usuario.
 - **Flujo principal:**
@@ -305,6 +307,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
 - **Alterno:** escribe un código exacto de máquina o de falla y pulsa Enter: el sistema abre esa
   ficha directamente; si no hay coincidencias, ofrece buscar el texto en Fallas.
 
+![CU-03: tablero de equipos](img/02-tablero.jpg)
+
 ### CU-04 Registrar una máquina
 - **Actor:** administrador.
 - **Flujo principal:**
@@ -315,6 +319,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
 - **Alternos:**
   - El código ya existe: error 409 y se mantiene el formulario.
   - El código es "N.A" o similar: se guarda como sin código.
+
+![CU-04: formulario de alta de máquina](img/05-nueva-maquina.jpg)
 
 ### CU-05 Editar o dar de baja una máquina
 - **Actor:** administrador.
@@ -335,6 +341,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
   - Cupo lleno: error 409.
   - Archivo de más de 25 MB: error 413.
 
+![CU-06: ficha de máquina con fotos e historial](img/06-ficha.jpg)
+
 ### CU-07 Buscar fallas y soluciones anteriores
 - **Actor:** cualquier usuario.
 - **Flujo principal:**
@@ -342,6 +350,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
   2. Aplica filtros (máquina, categoría, período, con o sin solución).
   3. Despliega el detalle de la falla.
 - **Postcondición:** ninguna; la consulta de detalle queda registrada en la auditoría.
+
+![CU-07: búsqueda de fallas con el detalle desplegado](img/13-fallas-detalle.jpg)
 
 ### CU-08 Registrar una falla
 - **Actor:** técnico o administrador.
@@ -356,6 +366,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
 - **Postcondición (sistema):** asigna `FAL-NNNN`, fija el estado de la falla según las soluciones
   (CU-12) y sincroniza el estado de la máquina.
 
+![CU-08: registro de falla](img/15-registrar-falla.jpg)
+
 ### CU-09 Editar una falla y sus soluciones
 - **Actor:** administrador.
 - **Flujo principal:**
@@ -363,6 +375,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
   2. Corrige o marca para borrar las soluciones registradas.
   3. Agrega soluciones nuevas y guarda.
 - **Postcondición:** el sistema recalcula el estado de la falla y de la máquina.
+
+![CU-09: edición de falla con soluciones registradas](img/10-editar-falla.jpg)
 
 ### CU-10 Borrar una falla
 - **Actor:** administrador.
@@ -375,6 +389,8 @@ Además: caché de sentencias preparadas (`sql()` en `db.js`) y compresión gzip
   desactiva y restablece contraseñas.
 - **Alterno:** intenta quitarse su propio rol de administrador o desactivarse: se rechaza.
 - **Postcondición:** al restablecer o desactivar, se cierran las sesiones de ese usuario.
+
+![CU-11: administración de usuarios](img/16-usuarios.jpg)
 
 ### CU-12 Recalcular estados (automático)
 - **Actor:** sistema.
